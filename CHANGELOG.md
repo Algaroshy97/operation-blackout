@@ -4,6 +4,11 @@ Recent changes verified against the repository's commit history and diffs, newes
 first. This is not a complete release archive. Commit titles are historical labels,
 not proof of deployment status, device support or measured frame-rate improvements.
 
+## Nearby 1v1 — candidate
+
+- Add a direct browser-to-browser Loading Yard duel alongside PC-hosted LAN. Pair using a two-way QR exchange or paste the invite and reply codes. No external pairing service is used.
+- Run an offline PWA browser probe with the origin shut down, exercising direct pairing and the duel lifecycle. Android–iPhone shared Wi-Fi and hotspot still require physical testing.
+
 ## Gameplay polish and minimap strike targeting — candidate
 
 - Keep body collision with large enemies while removing the excess stand-off gap, and resolve knife contact against the collider surface so visible strikes land.

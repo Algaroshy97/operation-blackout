@@ -15,6 +15,7 @@
 const LAN = {
   role: null,                // 'host' | 'guest'
   ws: null,
+  channel: null,              // nearby RTCDataChannel, mutually exclusive with ws
   slot: 0,
   guestSlot: 0,
   tick: 0,
@@ -156,6 +157,12 @@ function lanOnMessage(msg, fromSlot) {
 }
 
 function lanSend(obj) {
+  if (LAN.channel) {
+    if (LAN.channel.readyState !== 'open') return false;
+    // Inputs and snapshots supersede older frames; don't add more on a slow link.
+    if (LAN.channel.bufferedAmount > 32768 && (obj.type === 'input' || obj.type === 'state')) return false;
+    try { LAN.channel.send(JSON.stringify(obj)); return true; } catch (e) { return false; }
+  }
   if (!LAN.ws || LAN.ws.readyState !== 1) return false;
   try { LAN.ws.send(JSON.stringify(obj)); return true; } catch (e) { return false; }
 }
@@ -175,12 +182,12 @@ function lanHostStart() {
   if (addrs) addrs.textContent = location.host;
 }
 
-function lanPrepareDuel() {
+function lanPrepareDuel(useRelay = true) {
   if (typeof MODES === 'undefined' || !MODES.ffa) return;
   // The duel runs on the compact loading yard, not on the 90 m survival arena.
   // Assigned in memory on purpose: a LAN match must not rewrite the player's
   // saved arena choice for solo play.
-  if (typeof SETTINGS !== 'undefined' && SETTINGS) SETTINGS.gameMap = 'yard';
+  if (useRelay && typeof SETTINGS !== 'undefined' && SETTINGS) SETTINGS.gameMap = 'yard';
   if (typeof setActiveMap === 'function') setActiveMap('yard');
   MODES.ffa.lanDuel = true;
   MODES.ffa.targetScore = LAN.target;
@@ -190,7 +197,7 @@ function lanPrepareDuel() {
   // this function just edited: set the duel rules on the object the HUD reads.
   const live = (typeof getActiveMode === 'function') ? getActiveMode() : null;
   if (live) { live.lanDuel = true; live.targetScore = LAN.target; live.matchDuration = 600; }
-  if (typeof setSetting === 'function') setSetting('gameMode', 'ffa');
+  if (useRelay && typeof setSetting === 'function') setSetting('gameMode', 'ffa');
 }
 
 // Duel spawns: both fighters start on opposite sides of the arena instead of the
@@ -207,18 +214,18 @@ function lanPlacePlayer(pt) {
   player.pitch = 0;
 }
 
-function lanStartMatch() {
+function lanStartMatch(showRelay = true) {
   const start = lanEl('btn-start');
   if (typeof startGame !== 'function') return;
   if (start && start.classList.contains('disabled')) start.classList.remove('disabled');
   const menu = lanEl('start-screen');
   if (menu) menu.style.display = 'none';
-  startGame();
+  startGame(showRelay ? null : 'yard');
   const live = (typeof getActiveMode === 'function') ? getActiveMode() : null;
   if (live) { live.lanDuel = true; live.targetScore = LAN.target; }
   const spawns = (typeof openSpawnPoints === 'function') ? openSpawnPoints() : [];
   if (spawns.length) lanPlacePlayer(spawns[0]);
-  lanShowScreen(LAN.role === 'guest' ? 'join' : 'host');
+  if (showRelay) lanShowScreen(LAN.role === 'guest' ? 'join' : 'host');
 }
 
 function lanFarSpawn(avoidX, avoidZ) {
@@ -425,8 +432,9 @@ function lanSpawnHostAvatar() {
 }
 
 function lanGuestInput() {
-  const mx = (Number(!!keys.KeyD) - Number(!!keys.KeyA));
-  const mz = (Number(!!keys.KeyW) - Number(!!keys.KeyS));
+  const analog = typeof window !== 'undefined' ? window.__analogMove : null;
+  const mx = analog ? analog.x : (Number(!!keys.KeyD) - Number(!!keys.KeyA));
+  const mz = analog ? analog.z : (Number(!!keys.KeyW) - Number(!!keys.KeyS));
   let buttons = 0;
   if (keys.ShiftLeft) buttons |= LAN_BTN_SPRINT;
   if (keys.KeyC || keys.ControlLeft) buttons |= LAN_BTN_CROUCH;
@@ -515,7 +523,10 @@ function lanFrame(dt) {
       LAN.snapAcc = 0;
       const hostKills = (typeof player !== 'undefined' && player) ? (player.kills || 0) : 0;
       const guestKills = LAN.guestActor ? (LAN.guestActor.kills || 0) : 0;
-      const result = CORE.lanDuelResult(hostKills, guestKills, LAN.target);
+      const mode = typeof getActiveMode === 'function' ? getActiveMode() : null;
+      const timedOut = mode && mode.lanDuel && mode.timeLeft <= 0;
+      const result = CORE.lanDuelResult(hostKills, guestKills, LAN.target) ||
+        (timedOut ? (hostKills === guestKills ? 'draw' : (hostKills > guestKills ? 'host' : 'guest')) : null);
       if (result && !LAN.over) {
         LAN.over = true;
         LAN.winner = result;
@@ -544,6 +555,10 @@ function lanFrame(dt) {
 function lanShowResult(winner) {
   LAN.over = true;
   LAN.winner = winner;
+  if (typeof gameEnded !== 'undefined') gameEnded = true;
+  if (typeof clearInputState === 'function') clearInputState();
+  if (typeof stopMusic === 'function') stopMusic();
+  if (typeof document !== 'undefined' && document.pointerLockElement) document.exitPointerLock();
   const el = lanEl('lan-result');
   if (!el) return;
   const me = (LAN.role === 'guest') ? 'guest' : 'host';

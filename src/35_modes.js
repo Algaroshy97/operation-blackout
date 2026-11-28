@@ -740,6 +740,8 @@ function ffaOnDeath(mode, victim) {
 }
 
 function ffaSettle(mode) {
+  // The LAN host sends the result to both peers; don't present a separate solo result.
+  if (mode.lanDuel) return;
   if (mode._ended) return;
   mode._ended = true;
   mode._settled = true;
