@@ -4,6 +4,7 @@ from __future__ import annotations
 import functools
 import http.server
 import json
+import re
 import shutil
 import socketserver
 import struct
@@ -129,7 +130,11 @@ class PwaBuildTests(unittest.TestCase):
 
             standalone_html = out1.read_text(encoding="utf-8")
             self.assertNotIn("manifest.webmanifest", standalone_html)
-            self.assertNotIn("serviceWorker", standalone_html)
+            # Nearby reads the current controller to show cache status. Only
+            # the hosted PWA may install a service worker.
+            registration = r"\bserviceWorker\s*\.\s*register\s*\("
+            self.assertFalse(re.search(registration, standalone_html), "standalone registers a worker")
+            self.assertRegex((pwa1 / "index.html").read_text(encoding="utf-8"), registration)
 
             manifest = json.loads((pwa1 / "manifest.webmanifest").read_text(encoding="utf-8"))
             self.assertEqual(manifest.get("display"), "standalone")
