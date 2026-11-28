@@ -323,16 +323,22 @@ def main() -> None:
 
     head_path = source / "00_head.html"
     modules = sorted(source.glob("*.js"))
-    libraries = sorted(vendor.glob("*.min.js"))
+    pairing_libraries = [vendor / name for name in ("jsQR.js", "qrcode-generator.js")]
+    engine_libraries = sorted(vendor.glob("*.min.js"))
+    libraries = pairing_libraries + engine_libraries
+    pairing_notices = [path.with_suffix(".LICENSE") for path in pairing_libraries]
     missing = [str(path) for path in [head_path] if not path.is_file()]
+    missing.extend(str(path) for path in pairing_libraries + pairing_notices if not path.is_file())
     if not modules:
         missing.append(f"no JavaScript modules in {source}")
-    if not libraries:
+    if not engine_libraries:
         missing.append(f"no vendored libraries in {vendor}")
     if missing:
         parser.error("; ".join(missing))
 
     parts = [strip_css_comments(read_lf(head_path)), "\n"]
+    for notice in pairing_notices:
+        parts.extend(["<!--\n", read_lf(notice), "\n-->\n"])
     for library in libraries:
         parts.extend(["<script>\n", read_lf(library), "\n</script>\n"])
     parts.extend([

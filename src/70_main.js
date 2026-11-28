@@ -979,7 +979,7 @@ function setDeployReady(ready) {
   deploy.classList.toggle('disabled', !ready);
   deploy.textContent = ready ? 'DEPLOY' : 'LOADING ASSETS…';
 }
-function startGame() {
+function startGame(mapOverride = null) {
   if (!assetsReady) return;
   if (IS_TOUCH) {
     const root = document.documentElement;
@@ -994,7 +994,7 @@ function startGame() {
     });
   }
   if (typeof SETTINGS !== 'undefined' && SETTINGS.gameMap && typeof setActiveMap === 'function') {
-    setActiveMap(SETTINGS.gameMap);
+    setActiveMap(mapOverride || SETTINGS.gameMap);
   }
   activeWeather = chooseMatchWeather(activeMapId, getSetting('weather'));
   started = true;
@@ -1224,6 +1224,7 @@ $id('btn-endless').addEventListener('click', function () {
 $id('btn-settings-reset').addEventListener('click', function () { resetSettings(); buildSettingsUI(); });
 $id('btn-resume').addEventListener('click', resumeGame);
 $id('btn-quit').addEventListener('click', function () {
+  if (typeof nearbyQuitMatch === 'function' && nearbyQuitMatch()) return;
   paused = false; started = false;
   stopMusic();
   if (document.body) document.body.classList.remove('started');

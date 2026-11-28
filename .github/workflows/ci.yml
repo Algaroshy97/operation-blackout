@@ -133,7 +133,10 @@ jobs:
         run: python scripts/probe_live.py --shard "$SHARD"
       - name: Mobile controls, cold shot, and offline PWA
         if: matrix.shard == 'mobile-offline'
-        run: python -m unittest tests.test_mobile_browser_features tests.test_first_shot_probe tests.test_pwa_build -v
+        run: |
+          python -m unittest tests.test_mobile_browser_features tests.test_first_shot_probe tests.test_pwa_build -v
+          python -u tests/probe_nearby.py
+          python -u tests/probe_lan_duel.py
 
   test:
     # Preserve the existing final check name. Skips are only a pass when the full

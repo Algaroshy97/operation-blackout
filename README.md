@@ -30,6 +30,16 @@ Open **Settings** from the main or pause menu. **Graphics** includes the FPS dis
 
 **Android Chrome:** On the HTTPS-hosted edition, open Chrome’s menu and choose **Install app** (or **Add to Home screen**). Load the game online once so it can cache its files before going offline. Use the same browser profile and site address to keep existing hosted saves; the downloaded HTML is a separate edition and does not share that storage.
 
+### Nearby 1v1 and PC-hosted LAN
+
+**Nearby 1v1** is a direct Loading Yard duel, first to 10. On both devices, open the same HTTPS edition online and wait for **Offline cache ready** in the Nearby menu. No install or account is required. Keep both phones on the same Wi-Fi or hotspot, disable cellular data for an offline test, and keep the game in the foreground.
+
+1. On one phone, choose **Nearby 1v1 → Host Duel**. On the other, choose **Nearby 1v1 → Join Duel**.
+2. The guest scans the host’s invite. The host then scans the guest’s reply. If camera access is denied, copy the code via a text-sharing method that works locally, paste it into the other browser, and choose **Use Code**. Only share codes with your opponent.
+3. Both players tap **Deploy** and rotate to landscape. If pairing times out, check local-network permissions and avoid guest networks or hotspots that isolate their clients.
+
+Android Chrome and iPhone Safari interoperability on actual Wi-Fi and hotspots is not yet field-verified. The downloadable HTML is not the HTTPS offline-cache experience. **LAN — Host / Join** remains a separate Node-relay mode: start `node tools/lan-host.mjs` on a PC and follow the printed local URLs.
+
 Pick a difficulty and both weapons at deploy. The SV-98 marksman rifle always rides along in slot 3 (key 3, the wheel, or SWAP on touch), with a mil-dot scope, rangefinder, breath sway you steady with Shift, a working bolt and wall penetration. An M1911 pistol is always in slot 4 (key 4): pull the trigger on a gun that is completely out of ammo and it comes up in half the usual time. Beyond the four rifles, the roster has an **M870 pump shotgun** (eight pellets that hit hard close and fall off fast, shells loaded one at a time, and firing cancels the reload; rank 2, or a west-flank wall buy) and an **M249 SAW** (a 100-round box whose barrel heats with sustained fire, widening the spread and kick and making the shroud glow; slow to aim; rank 4, or an east-flank wall buy). Then survive 15 waves — or take **CONTINUE — ENDLESS** past the finish and see how far you get. Kills drop ammo and medkits. Multi-kill streaks award escalating bonuses (DOUBLE → RAMPAGE).
 
 Your run is **checkpointed after every wave**, so closing the tab does not cost you the session — RESUME RUN appears on the main menu.
