@@ -32,13 +32,36 @@ Open **Settings** from the main or pause menu. **Graphics** includes the FPS dis
 
 ### Nearby 1v1 and PC-hosted LAN
 
-**Nearby 1v1** is a direct Loading Yard duel, first to 10. On both devices, open the same HTTPS edition online and wait for **Offline cache ready** in the Nearby menu. No install or account is required. Keep both phones on the same Wi-Fi or hotspot, disable cellular data for an offline test, and keep the game in the foreground.
+**Nearby 1v1** is a browser-only Loading Yard duel. Win by reaching 10 kills or having the higher score after ten minutes. Ties at timeout are draws. The minimap shows the yard and your position.
 
-1. On one phone, choose **Nearby 1v1 → Host Duel**. On the other, choose **Nearby 1v1 → Join Duel**.
-2. The guest scans the host’s invite. The host then scans the guest’s reply. If camera access is denied, copy the code via a text-sharing method that works locally, paste it into the other browser, and choose **Use Code**. Only share codes with your opponent.
-3. Both players tap **Deploy** and rotate to landscape. If pairing times out, check local-network permissions and avoid guest networks or hotspots that isolate their clients.
+1. Open the same HTTPS version on both phones while online. Open **Nearby 1v1** and wait for **Offline cache ready** on both.
+2. Keep both phones on the same home Wi-Fi or a compatible hotspot. The internet can be unavailable during pairing and play. If you close the game, reopen the same cached address in the same browser profile.
+3. Choose **Host** on one phone and **Join** on the other. The guest scans the host’s invite, then the host scans the guest’s reply. For either step, you can copy the code, paste it into the other browser and select **Use Code**. Share codes only with your opponent.
+4. Both players tap **Deploy** and keep the game in the foreground. Pairing and play use a direct WebRTC connection with host ICE candidates only. If the connection fails, check browser camera or local-network permissions and whether the access point isolates its clients.
 
-Android Chrome and iPhone Safari interoperability on actual Wi-Fi and hotspots is not yet field-verified. The downloadable HTML is not the HTTPS offline-cache experience. **LAN — Host / Join** remains a separate Node-relay mode: start `node tools/lan-host.mjs` on a PC and follow the printed local URLs.
+**First device acceptance** uses two Android phones in Chrome on the same home Wi-Fi. Preload both over HTTPS, disconnect the Wi-Fi’s internet uplink, reopen both cached pages and pair with both QR scans. Repeat using copy/paste. On each phone, check the other player’s movement, crouch, slide, sprint, jump and landing, aim, fire, reload and weapon swap. Trade kills, hit each other after respawn, compare the live scores and check the timer and final result. Observe camera readability, movement/jitter, local control response and shot-to-damage response on the phones.
+
+**PC-hosted LAN** uses the existing Node relay. Run `node tools/lan-host.mjs` and use its local URLs.
+
+#### Nearby verification and diagnostics
+
+```sh
+python3 scripts/build.py .
+node --test tests/*.js tests/*.mjs
+python3 -m unittest tests.test_release_build tests.test_probe_matrix tests.test_probe_shards tests.test_accept_receipts
+python3 -u tests/probe_nearby.py
+python3 -u tests/probe_lan_duel.py
+git show HEAD:src/72_lan.js > dist/baseline-lan.js
+node tests/probe_nearby_cadence.cjs dist/baseline-lan.js
+```
+
+Append `#nearbyDiagnostics=1` to the cached game address before deploying. Each array in `window.__obLan.metrics` holds up to 240 in-memory samples. Frame and control samples measure frame intervals and browser input to render completion. Movement samples cover packet arrival gaps, RTT and jitter, estimated incoming state age, position error and correction distance. Combat samples cover local shot processing, estimated damage message age and the guest’s round trip to confirmed damage. Age estimates use the ping midpoint for clock alignment.
+
+Set `OB_NEARBY_MEASURE_ONLY=1` for the same movement and firing sequence on two independent Chromium instances. Repeat with `OB_NEARBY_PWA_DIR` pointing to a separately built baseline PWA, keeping the viewport, renderer and settings matched. The binary QR round-trip and synthetic cadence tests run without browsers. Browser measurements are software timing, and camera readability and physical latency require the Android run.
+
+Local candidate verification passed 745 JavaScript tests and 52 release, routing, receipt and deterministic PWA tests. The synthetic cadence probe emitted 201 candidate snapshots in ten seconds at each of 30, 60, 75 and 120 simulated FPS, compared with 150, 166, 187 and 190 from the baseline. Maximum gaps at 60 FPS were 50 ms for the candidate and 66.7 ms for the baseline. These are scheduler measurements.
+
+The local sandbox denied loopback sockets. This blocked the two-browser Nearby and PC LAN probes, the browser PWA install/update cases, and five relay integration tests. Both relay codec tests passed. Browser timing comparisons, fresh offline reopen in a real browser and the Android acceptance run are pending.
 
 Pick a difficulty and both weapons at deploy. The SV-98 marksman rifle always rides along in slot 3 (key 3, the wheel, or SWAP on touch), with a mil-dot scope, rangefinder, breath sway you steady with Shift, a working bolt and wall penetration. An M1911 pistol is always in slot 4 (key 4): pull the trigger on a gun that is completely out of ammo and it comes up in half the usual time. Beyond the four rifles, the roster has an **M870 pump shotgun** (eight pellets that hit hard close and fall off fast, shells loaded one at a time, and firing cancels the reload; rank 2, or a west-flank wall buy) and an **M249 SAW** (a 100-round box whose barrel heats with sustained fire, widening the spread and kick and making the shroud glow; slow to aim; rank 4, or an east-flank wall buy). Then survive 15 waves — or take **CONTINUE — ENDLESS** past the finish and see how far you get. Kills drop ammo and medkits. Multi-kill streaks award escalating bonuses (DOUBLE → RAMPAGE).
 

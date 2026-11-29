@@ -161,6 +161,7 @@ function switchWeapon(slot) {
   }
   // raise animation timer
   gunSwitchT = 0;
+  if (typeof lanNearbyAction === 'function') lanNearbyAction('swap');
   buildViewmodel();
   updateHudAmmo();
   playSound(CORE.weaponDrawSound(curWpn ? curWpn.type : ''));
@@ -175,6 +176,7 @@ function tryReload() {
   const isPlating = typeof plateT === 'number' && plateT > 0;
   if (!s || !w || !CORE.canPlayerReload(isDead, s.reloading, s.ammo, w.mag, s.reserve, isPlating)) return;
   s.reloading = true;
+  if (typeof lanNearbyAction === 'function') lanNearbyAction('reload');
   // Resume a reload that a weapon swap interrupted rather than restarting it.
   if (!s.reloadPaused) {
     s.reloadT = 0;
@@ -428,6 +430,7 @@ const _rfWorldHitsOut = [];
 const _rfEnemyHitsOut = [];
 
 function fireShot(preserveSchedule) {
+  if (typeof LAN !== 'undefined' && LAN.metrics && LAN.role === 'host') LAN.hostShotAt = performance.now();
   const s = curS(), w = curW();
   if (typeof player !== 'undefined') player.spawnProtectionT = 0;
   shotsFired++;

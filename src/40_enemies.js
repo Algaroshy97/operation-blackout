@@ -92,7 +92,7 @@ function makeEnemyMesh(kind, team) {
   body.add(torso); body.add(vest); body.add(head); body.add(helmet); body.add(eyeL); body.add(eyeR);
   body.add(armL); body.add(armR); body.add(legL); body.add(legR); body.add(egun);
   g.add(body); g.add(hitBody); g.add(hitHead);
-  return { group: g, body: body, torso: torso, head: head, armL: armL, armR: armR, legL: legL, legR: legR, hitBody: hitBody, hitHead: hitHead };
+  return { group: g, body: body, torso: torso, head: head, gun: egun, armL: armL, armR: armR, legL: legL, legR: legR, hitBody: hitBody, hitHead: hitHead };
 }
 
 function enemyDifficulty(en) {
@@ -112,7 +112,7 @@ function spawnEnemy(kind, x, z, opts) {
   const spawnTeam = spawnOpts.team || 'enemy';
   if (detail) {
     const sd = (typeof buildSoldier === 'function') ? buildSoldier(kind, spawnTeam) : null;
-    parts = sd ? { group: sd.group, body: sd.group, J: sd.J, hitBody: sd.hitBody, hitHead: sd.hitHead, soldier: true, iff: sd.iff } : makeEnemyMesh(kind, spawnTeam);
+    parts = sd ? { group: sd.group, body: sd.group, J: sd.J, hitBody: sd.hitBody, hitHead: sd.hitHead, hitLegs: sd.hitLegs, soldier: true, iff: sd.iff } : makeEnemyMesh(kind, spawnTeam);
   } else {
     parts = makeEnemyMesh(kind, spawnTeam);
   }
@@ -179,6 +179,17 @@ function spawnEnemy(kind, x, z, opts) {
       }
     });
   }
+  tagEnemyRig(en, parts);
+  // Place the mesh immediately; otherwise it renders and raycasts at the world origin for its first frame.
+  parts.group.position.set(x, 0, z);
+  parts.group.rotation.y = parts.soldier ? initYaw : (initYaw + Math.PI);
+  if (parts.group && typeof parts.group.updateMatrixWorld === 'function') parts.group.updateMatrixWorld(true);
+  if (typeof scene !== 'undefined' && scene && typeof scene.add === 'function') scene.add(parts.group);
+  enemies.push(en);
+  return en;
+}
+
+function tagEnemyRig(en, parts) {
   parts.hitBody.userData = { enemyRef: en, isHead: false };
   parts.hitHead.userData = { enemyRef: en, isHead: true };
   // tag ALL visible meshes with the enemy ref too, so raycast world-hits resolve as
@@ -188,16 +199,10 @@ function spawnEnemy(kind, x, z, opts) {
     if (o.isMesh && o !== parts.hitBody && o !== parts.hitHead) {
       let onHead = false;
       for (let q = o.parent; headJ && q; q = q.parent) if (q === headJ) { onHead = true; break; }
-      o.userData = { enemyRef: en, isHead: onHead, enemyFlesh: true };
+      Object.assign(o.userData, { enemyRef: en, isHead: onHead, enemyFlesh: true });
     }
   });
-  // Place the mesh immediately; otherwise it renders and raycasts at the world origin for its first frame.
-  parts.group.position.set(x, 0, z);
-  parts.group.rotation.y = parts.soldier ? initYaw : (initYaw + Math.PI);
-  if (parts.group && typeof parts.group.updateMatrixWorld === 'function') parts.group.updateMatrixWorld(true);
-  if (typeof scene !== 'undefined' && scene && typeof scene.add === 'function') scene.add(parts.group);
-  enemies.push(en);
-  return en;
+  if (parts.hitLegs) parts.hitLegs.userData = { enemyRef: en, isHead: false, isLegs: true };
 }
 
 function disposeEnemyGeometry(en) {
@@ -1243,11 +1248,38 @@ function dirToDeg(en) {
 
 const _enemyProcPoseOut = { legLRotX: 0, legRRotX: 0, armLRotX: 0, armRRotX: 0, bodyRotX: 0, bodyPosY: 0, moving: false };
 
+function nearbyRigYaw(actor) { return actor.yaw + (actor.parts.soldier ? Math.PI : 0); }
+
+function nearbyRigPose(actor, dt) {
+  if (!actor.nearbyActor) return null;
+  const state = actor.netPose;
+  if (!state) return null;
+  const pulse = name => (state.pulses?.[name] || 0) / LAN_ACTION_DURATION[name];
+  const pose = actor.rigPose ||= {};
+  pose.slide = Math.max(Number(state.slide) || 0, pulse('slide'));
+  pose.crouch = Math.max(Number(state.crouch) || 0, pulse('crouch'), pose.slide);
+  pose.run = Math.max(Number(state.sprint) || 0, pulse('sprint'));
+  pose.air = Math.max(Number(state.air) || 0, pulse('jump'));
+  pose.land = pulse('land');
+  pose.aim = Math.max(state.aim || 0, pulse('aim'));
+  pose.kick = pulse('fire');
+  pose.reload = Math.max(state.reload ? .7 : 0, pulse('reload'));
+  pose.swap = pulse('swap');
+  if (state.pulses && dt > 0) {
+    for (const name of Object.keys(state.pulses)) {
+      state.pulses[name] -= dt;
+      if (state.pulses[name] <= 0) delete state.pulses[name];
+    }
+  }
+  return pose;
+}
+
 function animateEnemy(en, dt, dist) {
   const p = en.parts;
-  if (p.soldier) { if (!en.dead) animateSoldier(en, dt, dist); return; }
+  const nearbyPose = en.dead ? null : nearbyRigPose(en, dt);
+  if (p.soldier) { if (!en.dead) animateSoldier(en, dt, dist, nearbyPose); return; }
   p.group.position.set(en.pos.x, en.pos.y, en.pos.z);
-  p.group.rotation.y = en.yaw + Math.PI;
+  p.group.rotation.y = en.nearbyActor ? nearbyRigYaw(en) : en.yaw + Math.PI;
   // ---- procedural fallback (box-man) ----
   if (en.dead) return;
   const moveSpd = Math.hypot(en.vel.x, en.vel.z);
@@ -1258,8 +1290,21 @@ function animateEnemy(en, dt, dist) {
   p.legR.rotation.x = pose.legRRotX;
   p.armL.rotation.x = pose.armLRotX;
   p.armR.rotation.x = pose.armRRotX;
-  p.body.rotation.x = pose.bodyRotX;
-  const crouchDrop = (en.crouch || 0) * 0.4;
+  p.body.rotation.x = en.nearbyActor ? (en.netPitch || 0) : pose.bodyRotX;
+  if (nearbyPose) {
+    const n = nearbyPose;
+    p.legL.rotation.x += -.55 * n.air - .38 * n.crouch + .7 * n.slide;
+    p.legR.rotation.x += .48 * n.air + .20 * n.crouch + .45 * n.slide;
+    p.body.rotation.x += .28 * n.run - .42 * n.slide + .25 * n.land;
+    p.armR.rotation.x += -.7 * n.aim - .32 * n.kick + .5 * n.swap;
+    p.armL.rotation.x += -.55 * n.aim - .9 * n.reload + .35 * n.swap;
+    p.gun.rotation.set((en.netPitch || 0) + .35 * n.kick - .55 * n.reload - .7 * n.swap, .5 * n.swap, .5 * n.reload);
+    p.gun.position.z = -.25 + .10 * n.kick - .1 * n.aim;
+  } else if (en.nearbyActor) {
+    p.gun.rotation.set(en.netPitch || 0, 0, 0);
+    p.gun.position.z = -.25;
+  }
+  const crouchDrop = nearbyPose ? .42 * nearbyPose.crouch + .15 * nearbyPose.land : (en.crouch || 0) * 0.4;
   p.body.position.y = pose.bodyPosY - crouchDrop;
   if (p.hitBody) p.hitBody.position.y = 1.24 - crouchDrop;
   if (p.hitHead) p.hitHead.position.y = E_DIM.pelvisH + E_DIM.bodyH + 0.16 - crouchDrop;
