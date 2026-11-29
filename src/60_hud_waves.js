@@ -1653,7 +1653,7 @@ function drawMinimap() {
   const cbMarkers = typeof getSetting === 'function' ? !!getSetting('colorblindMarkers') : false;
   for (let i = 0; i < enemies.length; i++) {
     const e = enemies[i];
-    if (e.dead) continue;
+    if (e.dead || e.nearbyActor) continue;
     CORE.minimapBlipOffset(e.pos.x, e.pos.z, px, pz, scale, _mmBlipOut);
     if (!CORE.isMinimapBlipVisible(_mmBlipOut.x, _mmBlipOut.z, maxEnemyDistSq)) continue;
     mmCtx.fillStyle = (typeof CORE !== 'undefined' && typeof CORE.minimapActorColor === 'function')

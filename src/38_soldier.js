@@ -393,7 +393,7 @@ function soldierHitReact(en, dir, strength, isHead) {
   (isHead ? en.reactHead : en.react).vx += along * 9 * s;
   en.react.vz += -side * 6 * s;
 }
-function animateSoldier(en, dt, dist) {
+function animateSoldier(en, dt, dist, nearbyPose) {
   const p = en.parts, J = p.J;
   if (!en.react) { en.react = { x: 0, z: 0, vx: 0, vz: 0 }; en.reactHead = { x: 0, z: 0, vx: 0, vz: 0 }; en.gait = Math.random() * 6; en.bodyYaw = en.yaw; }
   p.group.position.set(en.pos.x, en.pos.y, en.pos.z);
@@ -402,6 +402,7 @@ function animateSoldier(en, dt, dist) {
   while (dy > Math.PI) dy -= Math.PI * 2;
   while (dy < -Math.PI) dy += Math.PI * 2;
   en.bodyYaw += dy * Math.min(1, dt * 6);
+  if (en.nearbyActor) { en.bodyYaw = nearbyRigYaw(en); dy = 0; }
   p.group.rotation.y = en.bodyYaw;
   const twist = Math.max(-0.9, Math.min(0.9, dy));
   // local velocity (forward / left) drives the gait
@@ -418,7 +419,7 @@ function animateSoldier(en, dt, dist) {
   const latK = speed > 0.1 ? Math.max(-1, Math.min(1, vl / speed)) : 0;
   const fwdK = speed > 0.1 ? Math.abs(vf) / speed : 0;
   const A = (0.42 + run * 0.35) * moveK;
-  const cr = en.crouch || 0;
+  const cr = nearbyPose ? nearbyPose.crouch : en.crouch || 0;
   sdSpring(en.react, 140, 13, dt);
   sdSpring(en.reactHead, 180, 14, dt);
   // ---- legs ----
@@ -437,11 +438,12 @@ function animateSoldier(en, dt, dist) {
   J.hips.rotation.y = Math.sin(ph) * 0.12 * moveK * fwdK;
   // ---- upper body ----
   // riflemen shoulder the weapon while trading shots; the tank hip-fires up close
-  const aiming = (en.kind === 1 && en.state === 'strafe') || (en.kind === 2 && dist < 22) || (en.kind === 5 && en.state === 'strafe') || (en.kind === 6 && dist < CORE.BREACHER_RANGE + 4);
-  const pitch = Math.atan2(player.pos.y - (en.pos.y + 1.45), Math.max(0.5, dist));
+  const aiming = en.nearbyActor || (en.kind === 1 && en.state === 'strafe') || (en.kind === 2 && dist < 22) || (en.kind === 5 && en.state === 'strafe') || (en.kind === 6 && dist < CORE.BREACHER_RANGE + 4);
+  const pitch = en.nearbyActor ? (en.netPitch || 0) : Math.atan2(player.pos.y - (en.pos.y + 1.45), Math.max(0.5, dist));
   let lean = 0.08 * moveK + run * 0.2 + cr * 0.25 + ((en.kind === 0 || en.kind === 4) && en.state === 'chase' ? 0.15 : 0);
   // shoulder into the shield
   if (en.kind === 3) lean += 0.12;
+  if (en.nearbyActor) lean = 0;
   J.spine.rotation.set(lean + en.react.x - (aiming ? pitch * 0.45 : 0), twist * 0.7 - J.hips.rotation.y, en.react.z + Math.sin(ph + 0.5) * 0.03 * moveK);
   J.neck.rotation.set(-(aiming ? pitch * 0.4 : pitch * 0.2) - lean * 0.5, twist * 0.3, 0);
   J.head.rotation.set(en.reactHead.x, 0, en.reactHead.z * 0.5);
@@ -489,6 +491,24 @@ function animateSoldier(en, dt, dist) {
       // recoil kick on shots
       const kick = Math.max(0, 0.12 - (gameT - (en.lastShotT || -9))) * 3;
       J.gun.position.z -= kick * 0.12; J.gun.rotation.x -= kick * 0.5;
+    }
+  }
+  if (en.nearbyActor && J.gun) J.gun.rotation.set(-pitch - J.spine.rotation.x, 0, 0);
+  if (nearbyPose) {
+    const n = nearbyPose;
+    J.hipL.rotation.x += -.55 * n.air + .85 * n.slide;
+    J.hipR.rotation.x += .35 * n.air + .42 * n.slide;
+    J.knL.rotation.x += .9 * n.air;
+    J.knR.rotation.x += .48 * n.air;
+    J.hips.position.y -= .15 * n.land;
+    J.spine.rotation.x += .25 * n.run - .45 * n.slide + .25 * n.land;
+    shR.rotation.x += -.55 * n.aim - .3 * n.kick + .65 * n.swap;
+    shL.rotation.x += -.45 * n.aim - .85 * n.reload + .35 * n.swap;
+    elL.rotation.x -= .72 * n.reload;
+    if (J.gun) {
+      J.gun.position.z += .1 * n.aim - .12 * n.kick;
+      J.gun.rotation.x += -.35 * n.kick + .65 * n.reload + .85 * n.swap;
+      J.gun.rotation.z += .45 * n.reload + .5 * n.swap;
     }
   }
   // hit boxes track the body but are only raycast (never drawn)

@@ -585,6 +585,8 @@ function updatePlayer(dt) {
 
 // damage entry point (called by enemies/projectiles)
 function damagePlayer(amount, dirDeg, damageType, attacker) {
+  const nearby = typeof LAN !== 'undefined' && LAN.channel;
+  if (nearby && LAN.role !== 'host') return;
   if (player.dead || godMode) return;
   if (player.spawnProtectionT > 0) return;
   if (player.invulnerable || (typeof runPhase !== 'undefined' && runPhase === 'cinematic')) return;
@@ -618,7 +620,11 @@ function damagePlayer(amount, dirDeg, damageType, attacker) {
   // A lethal hit no longer ends the run outright: losing 30-40 minutes to one
   // mistake was the worst moment the game had. downPlayer() decides between a
   // Second Wind, a bleed-out, and death.
-  if (player.health <= 0) { player.health = 0; downPlayer(attacker); }
+  if (player.health <= 0) {
+    player.health = 0;
+    if (nearby) killPlayer(attacker);
+    else downPlayer(attacker);
+  }
 }
 
 let godMode = false;

@@ -1546,6 +1546,7 @@ function frame(now) {
     if (!isSettled && !extractionCinematic) {
       updatePlayer(dt);
       updateWeapons(dt);
+      if (typeof lanTrackPose === 'function') lanTrackPose();
       updateEnemies(dt);
     }
     if (activeMode && typeof activeMode.update === 'function') activeMode.update(dt);
@@ -1613,6 +1614,7 @@ function frame(now) {
       }
     }
   }
+  if (started && typeof lanNearbyFrame === 'function') lanNearbyFrame(now, wallDt * 1000);
   // clear edge-trigger keys
   for (const k in pressed) delete pressed[k];
 
@@ -1655,6 +1657,10 @@ function frame(now) {
   }
   renderer.autoClear = true;
   renderFrame(dt);
+  if (typeof LAN !== 'undefined' && LAN.metrics && LAN.controlAt !== null) {
+    lanSample('controlFrameMs', performance.now() - LAN.controlAt);
+    LAN.controlAt = null;
+  }
 }
 
 applyAllSettings();

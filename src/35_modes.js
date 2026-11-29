@@ -18,6 +18,9 @@ function isMatchMode(mode) {
 // Single settlement answer for freezing combat: an explicitly ended match, or a
 // match mode whose own win condition is met. Survival keeps its own lifecycle.
 function matchSettled() {
+  if (typeof LAN !== 'undefined' && LAN.channel &&
+      (!LAN.connected || (LAN.role === 'guest' && player.life < 0) ||
+       (LAN.role === 'host' && performance.now() >= LAN.deadline))) return true;
   if (typeof gameEnded !== 'undefined' && gameEnded) return true;
   const active = (typeof getActiveMode === 'function') ? getActiveMode() : null;
   if (!isMatchMode(active)) return false;
@@ -184,6 +187,10 @@ function rebuildEnemyRig(actor) {
     actor.parts = newParts;
     actor.hitBody = newParts.hitBody;
     actor.hitHead = newParts.hitHead;
+    if (actor.nearbyActor) {
+      tagEnemyRig(actor, newParts);
+      return;
+    }
     if (newParts.hitBody) newParts.hitBody.userData = { enemyRef: actor, isHead: false };
     if (newParts.hitHead) newParts.hitHead.userData = { enemyRef: actor, isHead: true };
     if (newParts.hitLegs) newParts.hitLegs.userData = { enemyRef: actor, isHead: false, isLegs: true };
@@ -214,7 +221,22 @@ function getHostilesForActor(actor, candidateList, livePlayer) {
 
 function defaultOnRespawn(actor, pt) {
   if (!actor) return;
-  const duration = (typeof CORE !== 'undefined' && CORE.SPAWN_PROTECTION_DURATION) ? CORE.SPAWN_PROTECTION_DURATION : 2.0;
+  const nearby = typeof LAN !== 'undefined' && LAN.channel;
+  if (nearby && LAN.role === 'host') {
+    actor.life = (actor.life || 0) + 1;
+    if (actor === LAN.guestActor) {
+      LAN.input = null;
+      actor.netPose = null;
+      lanRetireBody(actor);
+    }
+    if (pt) {
+      const opponent = actor.isPlayer ? LAN.guestActor : player;
+      if (opponent) actor.yaw = Math.atan2(pt[0] - opponent.pos.x, pt[1] - opponent.pos.z);
+    }
+    if (actor.isPlayer) { actor.pitch = 0; actor.armor = 0; }
+    else actor.netPitch = 0;
+  }
+  const duration = nearby ? 0 : (typeof CORE !== 'undefined' && CORE.SPAWN_PROTECTION_DURATION) ? CORE.SPAWN_PROTECTION_DURATION : 2.0;
   if (actor.isPlayer) {
     if (pt && actor.pos) actor.pos.set(pt[0], (typeof CFG !== 'undefined' && CFG.player) ? CFG.player.height : 1.7, pt[1]);
     actor.dead = false;
@@ -722,11 +744,13 @@ function ffaDeploy(mode, def) {
 
 function ffaStep(mode, dt) {
   if (typeof paused !== 'undefined' && paused) return;
+  const nearby = typeof LAN !== 'undefined' && LAN.channel;
+  if (nearby && (LAN.role === 'guest' || !LAN.connected)) return;
   if (mode.isOver()) {
     if (typeof gameEnded !== 'undefined' && !gameEnded) mode.endMatch();
     return;
   }
-  if (mode.timeLeft > 0) mode.timeLeft = Math.max(0, mode.timeLeft - dt);
+  if (!nearby && mode.timeLeft > 0) mode.timeLeft = Math.max(0, mode.timeLeft - dt);
   if (typeof mode.tickExtra === 'function') mode.tickExtra(dt);
   const sp = (typeof openSpawnPoints === 'function') ? openSpawnPoints() : (typeof spawnPoints !== 'undefined' ? spawnPoints : []);
   updateModeRespawns(dt, sp, (typeof enemies !== 'undefined') ? enemies : [], (typeof colliders !== 'undefined') ? colliders : []);
@@ -894,12 +918,16 @@ MODES.ffa = {
     return (Array.isArray(this.roster) ? this.roster : []).filter(function (a) { return a && (a.kills || 0) === best && best > 0; });
   },
   onKill: function (victim, isHead, killer, damageType) {
+    if (typeof LAN !== 'undefined' && LAN.channel && LAN.role === 'guest') return;
     if (this._settled || (typeof gameEnded !== 'undefined' && gameEnded) || this.isOver()) return;
     matchCreditKill(this, victim, isHead, killer, damageType, 'RIVAL', 'RIVAL');
     updateMatchHud(this);
     if (this.isOver()) this.endMatch();
   },
-  onDeath: function (victim) { ffaOnDeath(this, victim); },
+  onDeath: function (victim) {
+    if (typeof LAN !== 'undefined' && LAN.channel && LAN.role === 'guest') return;
+    ffaOnDeath(this, victim);
+  },
   update: function (dt) { ffaStep(this, dt); },
   scoreboard: function () {
     return {
@@ -912,11 +940,17 @@ MODES.ffa = {
     };
   },
   isOver: function () {
+    if (typeof LAN !== 'undefined' && LAN.channel && LAN.role === 'guest') return LAN.over;
     if (this._settled || this._ended) return true;
     return ffaLeaderKills(this) >= this.targetScore || this.timeLeft <= 0;
   },
   endMatch: function () { ffaSettle(this); },
   hudModel: function () {
+    if (typeof LAN !== 'undefined' && LAN.channel) {
+      const [mine, opponent] = lanNearbyScores();
+      return { time: this.timeLeft, left: 'YOU ' + mine, right: 'OPPONENT ' + opponent,
+        note: 'FIRST TO ' + this.targetScore + ' KILLS' };
+    }
     return {
       time: this.timeLeft,
       left: 'YOU ' + ffaPlayerKills(),

@@ -135,9 +135,14 @@ function lanOnMessage(msg, fromSlot) {
   }
   if (LAN.role === 'host') {
     if (msg.type === 'input') {
+      if (LAN.channel && msg.life !== LAN.guestActor?.life) return;
       const clean = CORE.lanSanitizeInput(msg);
       if (LAN.input && clean.seq <= LAN.input.seq) return;
       LAN.input = clean;
+      if (LAN.channel) {
+        LAN.lastInputWall = performance.now();
+        lanApplyPose(LAN.guestActor, msg.pose);
+      }
       LAN.lastInputAt = (typeof gameT === 'number') ? gameT : 0;
     } else if (msg.type === 'shot') {
       lanHostGuestShot(msg);
@@ -149,19 +154,131 @@ function lanOnMessage(msg, fromSlot) {
   if (LAN.role === 'guest') {
     if (msg.type === 'state') {
       const snap = CORE.lanValidSnapshot(msg);
-      if (snap) lanApplySnapshot(snap);
+      if (!snap) return;
+      if (LAN.channel && (!Number.isSafeInteger(snap.tick) || snap.time === undefined ||
+          snap.actors.length !== 2 || snap.actors[0].slot !== 0 || snap.actors[1].slot !== 1 ||
+          snap.actors.some(actor => actor.life === undefined) || (snap.over && !snap.winner))) return;
+      lanApplySnapshot(snap);
     } else if (msg.type === 'bye') {
       lanSetStatus('HOST ENDED THE MATCH — ' + (msg.reason || 'closed'), 'bad');
     }
   }
 }
 
+// Continuous locomotion uses the latest frame. Short actions have their own
+// ordered stream so an input/snapshot loss cannot erase a trigger or transition.
+const LAN_ACTION_DURATION = Object.freeze({
+  jump: .24, land: .18, crouch: .16, slide: .34, sprint: .16, aim: .18,
+  fire: .14, reload: .48, swap: .32
+});
+
+function lanNearbyAction(action) {
+  if (!LAN.channel || !LAN.connected || LAN.over || player.dead) return;
+  player.netActionId = (player.netActionId || 0) + 1;
+  lanSend({type: 'pose-action', action, id: player.netActionId, life: player.life});
+}
+
+function lanReceiveAction(actor, msg) {
+  if (!actor || !Object.hasOwn(LAN_ACTION_DURATION, msg.action) ||
+      !Number.isSafeInteger(msg.id) || msg.id <= 0 ||
+      !Number.isSafeInteger(msg.life) || msg.life < 0) return;
+  if (LAN.role === 'guest' && (actor.life === undefined || msg.life === actor.life + 1)) {
+    const pending = actor.netPendingActions ||= [];
+    if (pending.length < 24) pending.push(msg);
+    return;
+  }
+  if (actor.dead || msg.life !== actor.life || msg.id <= (actor.netActionId || 0)) return;
+  actor.netActionId = msg.id;
+  const pose = actor.netPose ||= {};
+  const pulses = pose.pulses ||= Object.create(null);
+  pulses[msg.action] = LAN_ACTION_DURATION[msg.action];
+  if (msg.action === 'land') pulses.jump = 0;
+}
+
+function lanLocalPose() {
+  const height = typeof eyeHeight === 'function' ? eyeHeight() : 1.7;
+  return {
+    crouch: !!player.crouching, slide: !!player.sliding, sprint: !!player.sprinting,
+    air: player.onGround === false,
+    aim: typeof adsAmount === 'number' ? adsAmount : 0,
+    reload: typeof curS === 'function' && !!curS()?.reloading,
+    vx: player.vel?.x || 0, vz: player.vel?.z || 0, feet: player.pos.y - height
+  };
+}
+
+function lanApplyPose(actor, state) {
+  if (!state || typeof state !== 'object') return;
+  const pose = actor.netPose ||= {};
+  for (const key of ['crouch', 'slide', 'sprint', 'air', 'reload']) pose[key] = state[key] === true;
+  pose.aim = Number.isFinite(state.aim) ? Math.max(0, Math.min(1, state.aim)) : 0;
+  for (const key of ['vx', 'vz', 'feet']) {
+    pose[key] = Number.isFinite(state[key]) ? Math.max(-20, Math.min(20, state[key])) : 0;
+  }
+}
+
+function lanTrackPose() {
+  if (!LAN.channel || !LAN.connected || LAN.over || player.dead) return;
+  const next = lanLocalPose();
+  const previous = LAN.localPoseLife === player.life ? LAN.localPose : null;
+  LAN.localPoseLife = player.life;
+  LAN.localPose = next;
+  if (!previous) return;
+  for (const key of ['crouch', 'slide', 'sprint']) {
+    if (next[key] && !previous[key]) lanNearbyAction(key);
+  }
+  if (next.aim > .15 && previous.aim <= .15) lanNearbyAction('aim');
+  if (!next.air && previous.air) lanNearbyAction('land');
+  if (next.air && !previous.air) lanNearbyAction('jump');
+}
+
+function lanSample(key, value) {
+  const values = LAN.metrics && LAN.metrics[key];
+  if (!values || !Number.isFinite(value)) return;
+  if (values.length >= 240) values.shift();
+  values.push(value);
+}
+
+function lanDiagnostics() {
+  return Object.fromEntries(['frameMs', 'rttMs', 'jitterMs', 'stateAgeMs', 'arrivalGapMs', 'remoteErrorM', 'correctionM', 'damageAgeMs',
+    'controlFrameMs', 'shotDecisionMs', 'shotAckMs', 'bufferedBytes', 'dropped']
+    .map(key => [key, []]));
+}
+
+function lanReceiveTiming(msg) {
+  const now = performance.now();
+  if (msg.type === 'nearby-ping' && Number.isFinite(msg.at)) {
+    lanSend({type: 'nearby-pong', at: msg.at, remote: now});
+  } else if (LAN.metrics && msg.type === 'nearby-pong' && msg.at === LAN.pingAt && Number.isFinite(msg.remote)) {
+    const rtt = now - msg.at;
+    lanSample('rttMs', rtt);
+    if (LAN.lastRtt !== null) lanSample('jitterMs', Math.abs(rtt - LAN.lastRtt));
+    LAN.lastRtt = rtt;
+    LAN.clockOffset = msg.remote - (now + msg.at) / 2;
+    LAN.pingAt = null;
+  } else if (LAN.metrics && (msg.type === 'state' || msg.type === 'input') && LAN.lastRtt !== null) {
+    lanSample('stateAgeMs', Math.max(0, now + LAN.clockOffset - msg.sentAt));
+  }
+  if (LAN.metrics && (msg.type === 'state' || msg.type === 'input')) {
+    lanSample('arrivalGapMs', now - LAN.lastArrival);
+    LAN.lastArrival = now;
+  }
+}
+
 function lanSend(obj) {
   if (LAN.channel) {
-    if (LAN.channel.readyState !== 'open') return false;
-    // Inputs and snapshots supersede older frames; don't add more on a slow link.
-    if (LAN.channel.bufferedAmount > 32768 && (obj.type === 'input' || obj.type === 'state')) return false;
-    try { LAN.channel.send(JSON.stringify(obj)); return true; } catch (e) { return false; }
+    const transient = obj.type === 'input' || (obj.type === 'state' && !obj.over && !obj.critical);
+    const channel = (transient && LAN.stateChannel) || LAN.channel;
+    if (channel.readyState !== 'open') return false;
+    lanSample('bufferedBytes', channel.bufferedAmount);
+    const limit = transient ? 4096 : 131072;
+    const blocked = channel.bufferedAmount > limit;
+    lanSample('dropped', Number(blocked));
+    if (blocked) {
+      if (!transient && typeof nearbyTransportStalled === 'function') nearbyTransportStalled();
+      return false;
+    }
+    if (LAN.metrics && (transient || obj.type === 'state' || obj.type === 'shot')) obj.sentAt = performance.now();
+    try { channel.send(JSON.stringify(obj)); return true; } catch (e) { return false; }
   }
   if (!LAN.ws || LAN.ws.readyState !== 1) return false;
   try { LAN.ws.send(JSON.stringify(obj)); return true; } catch (e) { return false; }
@@ -257,10 +374,11 @@ function lanSpawnGuest() {
   actor.health = 100;
   actor.maxHealth = 100;
   LAN.guestActor = actor;
+  if (LAN.channel) { actor.nearbyActor = true; actor.life = 0; actor.yaw = Math.atan2(pt[0] - player.pos.x, pt[1] - player.pos.z); }
   const mode = (typeof getActiveMode === 'function') ? getActiveMode() : null;
   if (mode && Array.isArray(mode.roster) && mode.roster.indexOf(actor) < 0) mode.roster.push(actor);
   lanSetStatus('CHALLENGER CONNECTED — FIRST TO ' + LAN.target, 'good');
-  lanSend({ t: 's', type: 'state', tick: 0, target: LAN.target, actors: lanHostActors(), over: false, winner: null });
+  if (!LAN.channel) lanSend({ t: 's', type: 'state', tick: 0, target: LAN.target, actors: lanHostActors(), over: false, winner: null });
 }
 
 function lanGuestLeft() {
@@ -289,7 +407,8 @@ function lanHostActors() {
       yaw: player.yaw, pitch: player.pitch,
       hp: Math.max(0, Math.round(player.health)),
       alive: !player.dead,
-      kills: player.kills || 0
+      kills: player.kills || 0, life: player.life, deaths: player.deaths,
+      ...(LAN.channel ? {pose: lanLocalPose()} : {})
     });
   }
   const g = LAN.guestActor;
@@ -300,7 +419,8 @@ function lanHostActors() {
       yaw: g.yaw, pitch: (g.netPitch || 0),
       hp: Math.max(0, Math.round(g.health)),
       alive: !g.dead,
-      kills: g.kills || 0
+      kills: g.kills || 0, life: g.life, deaths: g.deaths,
+      ...(LAN.channel ? {pose: {feet:g.pos.y}} : {})
     });
   }
   return out;
@@ -312,14 +432,37 @@ function lanHostActors() {
 function lanHostStepGuest(dt) {
   const g = LAN.guestActor;
   if (!g || g.dead) return;
-  const inp = LAN.input || { mx: 0, mz: 0, yaw: g.yaw, pitch: 0, buttons: 0 };
+  const inp = LAN.input ? (LAN.channel ? { ...LAN.input } : LAN.input) : { mx: 0, mz: 0, yaw: g.yaw, pitch: 0, buttons: 0 };
+  const fresh = !LAN.channel || (LAN.input && performance.now() - LAN.lastInputWall <= 250);
+  if (LAN.channel && !fresh) {
+    inp.mx = 0; inp.mz = 0; inp.buttons = 0;
+  }
   g.netPitch = inp.pitch;
   g.yaw = inp.yaw;
   const speed = (typeof CFG !== 'undefined' && CFG.player) ? CFG.player.speed : 5.2;
   const sprintMul = (typeof CFG !== 'undefined' && CFG.player) ? CFG.player.sprintMul : 1.6;
   const step = CORE.lanStepActor({ x: g.pos.x, z: g.pos.z, y: 0, yaw: g.yaw }, inp, dt, { speed: speed, sprintMul: sprintMul });
+  const pose = LAN.channel && g.netPose;
   const feetY = g.pos.y;
-  const headY = feetY + 1.8;
+  const headY = feetY + (pose?.crouch || pose?.slide ? 1.15 : 1.8);
+  if (pose) {
+    const moving = fresh ? Math.hypot(pose.vx, pose.vz) : 0;
+    const cap = Math.min(1, speed * sprintMul * 1.65 / (moving || 1));
+    step.x = g.pos.x + (moving ? pose.vx * cap * dt : 0);
+    step.z = g.pos.z + (moving ? pose.vz * cap * dt : 0);
+    // Nudge toward the sampled prediction within a bounded speed and the same
+    // collision sweep. This also settles small errors after movement stops.
+    if (fresh && inp.px !== null && inp.pz !== null) {
+      const dx = inp.px - g.pos.x, dz = inp.pz - g.pos.z;
+      const error = Math.hypot(dx, dz);
+      lanSample('remoteErrorM', error);
+      if (error <= LAN_SNAP_DISTANCE) {
+        const blend = Math.min(dt * 4, dt * 2 / (error || 1));
+        step.x += dx * blend;
+        step.z += dz * blend;
+      }
+    }
+  }
   const radius = (typeof CFG !== 'undefined' && CFG.player) ? CFG.player.radius : 0.35;
   const resolved = CORE.lanResolveMove(g.pos.x, g.pos.z, step.x, step.z, radius, feetY, headY,
     (typeof colliders !== 'undefined') ? colliders : [], (typeof CORE !== 'undefined') ? CORE.STEP_HEIGHT : 0.6);
@@ -328,14 +471,27 @@ function lanHostStepGuest(dt) {
   if (inp.px !== null && _lanDistance(inp.px, inp.pz, resolved.x, resolved.z) > LAN_SNAP_DISTANCE * 2) {
     LAN.corrections++;
   }
+  g.vel.x = pose && dt > 0 ? (resolved.x - g.pos.x) / dt : step.vx;
+  g.vel.z = pose && dt > 0 ? (resolved.z - g.pos.z) / dt : step.vz;
   g.pos.x = resolved.x;
   g.pos.z = resolved.z;
-  g.vel.x = step.vx;
-  g.vel.z = step.vz;
+  if (pose && typeof colliders !== 'undefined') {
+    const bounds = CORE.resolveVerticalBounds(g.pos.x, g.pos.z, radius, colliders, feetY, CORE.STEP_HEIGHT, 0, LAN_VERTICAL_BOUNDS);
+    const target = fresh ? pose.feet : bounds.floorY;
+    g.pos.y = Math.max(bounds.floorY, Math.min(
+      Math.max(feetY - 16 * dt, target), bounds.floorY + 2,
+      feetY + 12 * dt, bounds.ceilY - (headY - feetY)));
+    if (!fresh) {
+      pose.crouch = pose.slide = pose.sprint = pose.air = pose.reload = false;
+      pose.aim = 0;
+    }
+  }
   g.speedMul = 1;
   if (step.moved > 0.0005 && g.state !== 'chase') { g.state = 'chase'; g.stateT = 0; }
   if (step.moved <= 0.0005 && g.state !== 'idle') { g.state = 'idle'; g.stateT = 0; }
 }
+
+const LAN_VERTICAL_BOUNDS = {floorY:0, ceilY:Infinity};
 
 function _lanDistance(ax, az, bx, bz) {
   if (typeof ax !== 'number' || typeof az !== 'number') return 0;
@@ -344,9 +500,19 @@ function _lanDistance(ax, az, bx, bz) {
 
 // A guest shot is a claim. Re-test it here: ray vs the host's body, then a wall
 // check so a shot through a container does not land.
+function lanAcceptNearbyShot(msg) {
+  if (!Number.isSafeInteger(msg.id) || msg.id <= LAN.lastShotId ||
+      msg.life !== LAN.guestActor.life || msg.victimLife !== player.life) return false;
+  LAN.lastShotId = msg.id;
+  return true;
+}
+
 function lanHostGuestShot(msg) {
   const g = LAN.guestActor;
-  if (!g || g.dead || !msg || !msg.o || !msg.d) return;
+  if (!g || g.dead || !msg || !Array.isArray(msg.o) || !Array.isArray(msg.d) ||
+      msg.o.length !== 3 || msg.d.length !== 3 || !msg.o.every(Number.isFinite) ||
+      !msg.d.every(Number.isFinite)) return;
+  if (LAN.channel && (LAN.over || performance.now() >= LAN.deadline || !lanAcceptNearbyShot(msg))) return;
   LAN.shotsSeen++;
   const now = (typeof gameT === 'number') ? gameT : 0;
   if (now - LAN.shotWinT > 1) { LAN.shotWinT = now; LAN.shots = 0; }
@@ -355,10 +521,11 @@ function lanHostGuestShot(msg) {
   if (player.dead || player.spawnProtectionT > 0) return;
   const ox = +msg.o[0], oy = +msg.o[1], oz = +msg.o[2];
   const dx = +msg.d[0], dy = +msg.d[1], dz = +msg.d[2];
+  if (LAN.channel && _lanDistance(ox, oz, g.pos.x, g.pos.z) > LAN_SNAP_DISTANCE + 1) return;
   const len = Math.hypot(dx, dy, dz) || 1;
   const nx = dx / len, ny = dy / len, nz = dz / len;
   const feetY = player.pos.y - (typeof eyeHeight === 'function' ? eyeHeight() : 1.7);
-  const headY = feetY + 1.85;
+  const headY = feetY + (LAN.channel && (player.crouching || player.sliding) ? 1.24 : 1.85);
   const t = CORE.lanRayCapsule(ox, oy, oz, nx, ny, nz, 120, player.pos.x, player.pos.z, feetY, headY, 0.38);
   LAN.lastShot = { o: [ox, oy, oz], d: [nx, ny, nz], t: t, feetY: feetY, headY: headY,
                    px: player.pos.x, pz: player.pos.z, wall: -2 };
@@ -367,11 +534,19 @@ function lanHostGuestShot(msg) {
   if (LAN.lastShot) LAN.lastShot.wall = wall;
   if (wall >= 0 && wall < t - 0.05) { LAN.shotsRejected++; return; }
   const hitY = oy + ny * t;
-  const isHead = hitY > feetY + 1.45;
+  const isHead = hitY > headY - .4;
   const base = (typeof msg.dmg === 'number' && isFinite(msg.dmg)) ? Math.max(1, Math.min(60, msg.dmg)) : 24;
   const dmg = base * (isHead ? 2.0 : 1.0);
   const dirDeg = Math.atan2(ox - player.pos.x, oz - player.pos.z) * 180 / Math.PI;
+  const hp = player.health;
   damagePlayer(dmg, dirDeg, 'AR', g);
+  if (LAN.channel && player.health < hp) {
+    lanSendNearbyState(true);
+    if (LAN.metrics && LAN.lastRtt !== null) {
+      lanSample('damageAgeMs', Math.max(0, performance.now() + LAN.clockOffset - msg.sentAt));
+    }
+    if (Number.isFinite(msg.sentAt)) lanSend({type:'shot-ack', at:msg.sentAt});
+  }
   if (typeof spawnBlood === 'function') spawnBlood({ x: player.pos.x, y: hitY, z: player.pos.z }, isHead, 'AR');
 }
 
@@ -429,6 +604,12 @@ function lanSpawnHostAvatar() {
   avatar.health = 100;
   avatar.maxHealth = 100;
   LAN.hostAvatar = avatar;
+  if (LAN.channel) {
+    avatar.nearbyActor = true;
+    avatar.parts.group.visible = false;
+    const mode = getActiveMode();
+    mode.roster.push(avatar);
+  }
 }
 
 function lanGuestInput() {
@@ -446,13 +627,21 @@ function lanGuestInput() {
     mx: mx, mz: mz,
     yaw: player.yaw, pitch: player.pitch,
     buttons: buttons,
-    px: player.pos.x, pz: player.pos.z
+    px: player.pos.x, pz: player.pos.z,
+    ...(LAN.channel ? { life: player.life, pose: lanLocalPose() } : {})
   };
 }
 
 // Hooked from finishShot: the guest tells the host what it just fired. The host
 // decides whether it landed.
 function lanOnShot(w) {
+  if (LAN.channel) {
+    lanNearbyAction('fire');
+    if (LAN.role === 'host' && LAN.connected && !LAN.over) {
+      lanSample('shotDecisionMs', performance.now() - LAN.hostShotAt);
+      if (LAN.guestActor?.health < LAN.sentGuestHp) lanSendNearbyState(true);
+    }
+  }
   if (LAN.role !== 'guest' || !LAN.connected) return;
   LAN.shotsSent++;
   const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
@@ -461,11 +650,107 @@ function lanOnShot(w) {
     o: [camera.position.x, camera.position.y, camera.position.z],
     d: [dir.x, dir.y, dir.z],
     dmg: (w && typeof w.dmg === 'number') ? w.dmg : 24,
-    seq: LAN.seq
+    seq: LAN.seq,
+    ...(LAN.channel ? { id: ++LAN.shotId, life: player.life, victimLife: LAN.hostAvatar?.life } : {})
   });
 }
 
+function lanRetireBody(actor) {
+  for (let i = ragdolls.length - 1; i >= 0; i--) {
+    const body = ragdolls[i];
+    if (body.en !== actor && body.sd?.en !== actor) continue;
+    removeRagdoll(body);
+    ragdolls.splice(i, 1);
+  }
+}
+
+function lanApplyNearbyActor(actor, a, local) {
+  const renewed = actor.life !== a.life;
+  if (local) {
+    if (!renewed && a.alive && a.hp < actor.health && LAN.hostAvatar && typeof showDamageFx === 'function') {
+      const source = LAN.hostAvatar.pos;
+      const angle = Math.atan2(source.x - actor.pos.x, source.z - actor.pos.z) * 180 / Math.PI;
+      const damage = actor.health - a.hp;
+      showDamageFx(angle, damage, damage, 0);
+    }
+    if (!a.alive && !actor.dead) {
+      actor.health = 0;
+      killPlayer(null);
+    }
+    if (a.alive && (actor.dead || renewed)) {
+      defaultOnRespawn(actor, [a.x, a.z]);
+      actor.pos.y = a.y;
+      actor.yaw = a.yaw;
+      actor.pitch = a.pitch;
+      actor.spawnProtectionT = 0;
+    }
+    const error = a.alive ? _lanDistance(actor.pos.x, actor.pos.z, a.x, a.z) : 0;
+    lanSample('remoteErrorM', error);
+    if (error > LAN_SNAP_DISTANCE) {
+      lanSample('correctionM', error);
+      actor.pos.x = a.x; actor.pos.z = a.z;
+      actor.vel.set(0, 0, 0);
+      LAN.corrections++;
+    }
+  } else {
+    if (!a.alive && !actor.dead) {
+      actor.dead = true;
+      spawnRagdoll(actor);
+    }
+    actor.yaw = a.yaw;
+    actor.netPitch = a.pitch;
+    if (a.alive && actor.dead) {
+      lanRetireBody(actor);
+      defaultOnRespawn(actor, [a.x, a.z]);
+      actor.spawnProtectionT = 0;
+    }
+    if (a.alive) {
+      if (renewed) actor.netPose = null;
+      lanApplyPose(actor, a.pose);
+      if (a.pose) actor.vel.set(actor.netPose.vx, 0, actor.netPose.vz);
+      const error = _lanDistance(actor.pos.x, actor.pos.z, a.x, a.z);
+      lanSample('remoteErrorM', error);
+      if (!renewed && error > 2) lanSample('correctionM', error);
+      const y = actor.netPose?.feet ?? Math.max(0, a.y - 1.7);
+      if (renewed || error > 2 || !actor.netTarget) {
+        actor.pos.x = a.x; actor.pos.y = y; actor.pos.z = a.z;
+      }
+      actor.netTarget = {x:a.x, y, z:a.z};
+      actor.netTargetAt = performance.now();
+      actor.parts.group.visible = true;
+      animateEnemy(actor, 0, distToPlayer(actor));
+      actor.parts.group.updateMatrixWorld(true);
+    }
+  }
+  actor.life = a.life;
+  if (!local && actor.netPendingActions) {
+    const pending = actor.netPendingActions;
+    actor.netPendingActions = null;
+    for (const event of pending) lanReceiveAction(actor, event);
+  }
+  actor.health = a.hp;
+  actor.kills = a.kills;
+  actor.deaths = a.deaths;
+}
+
 function lanApplySnapshot(snap) {
+  if (LAN.channel) {
+    if (LAN.over || snap.tick <= LAN.tick) return;
+    LAN.tick = snap.tick;
+    LAN.target = snap.target;
+    if (!LAN.hostAvatar) lanSpawnHostAvatar();
+    for (const a of snap.actors) {
+      const local = a.slot === LAN.slot;
+      const actor = local ? player : LAN.hostAvatar;
+      if (actor) lanApplyNearbyActor(actor, a, local);
+    }
+    const mode = getActiveMode();
+    mode.timeLeft = snap.time;
+    mode.targetScore = snap.target;
+    updateMatchHud(mode);
+    if (snap.over) lanShowResult(snap.winner);
+    return;
+  }
   LAN.tick = snap.tick;
   LAN.target = snap.target;
   const avatar = LAN.hostAvatar;
@@ -514,8 +799,81 @@ function lanApplySnapshot(snap) {
 }
 
 // ---------------------------------------------------------------------- tick --
+function lanFollowHost(dt) {
+  const actor = LAN.hostAvatar;
+  if (!actor || actor.dead || !actor.netTarget) return;
+  const target = actor.netTarget;
+  const lead = Math.min(.05, Math.max(0, (performance.now() - actor.netTargetAt) / 1000));
+  const blend = -Math.expm1(-dt * 38);
+  actor.pos.x += (target.x + actor.vel.x * lead - actor.pos.x) * blend;
+  actor.pos.z += (target.z + actor.vel.z * lead - actor.pos.z) * blend;
+  actor.pos.y += (target.y - actor.pos.y) * blend;
+  if (lead >= .05) actor.vel.multiplyScalar(Math.exp(-dt * 10));
+}
+
+function lanSendNearbyState(critical) {
+  const sent = lanSend({t:'s', type:'state', tick:++LAN.tick, target:LAN.target, critical,
+    actors:lanHostActors(), time:getActiveMode().timeLeft, over:LAN.over, winner:LAN.winner});
+  if (sent) {
+    LAN.sentGuestHp = LAN.guestActor?.health;
+    LAN.sentHostHp = player.health;
+    LAN.sentLife = player.life + (LAN.guestActor?.life || 0);
+  }
+  return sent;
+}
+
+function lanNearbyScores() {
+  const opponent = LAN.role === 'host' ? LAN.guestActor : LAN.hostAvatar;
+  return [player.kills || 0, opponent?.kills || 0];
+}
+
+function lanNextSend(now, previous, interval) {
+  const period = interval * 1000;
+  // Preserve phase without bursting old frames after a stall.
+  const next = previous + period;
+  return next > now ? next : now + period;
+}
+
+function lanNearbyFrame(now, frameMs) {
+  if (!LAN.channel || !LAN.connected) return;
+  lanSample('frameMs', frameMs);
+  if (LAN.metrics && now >= LAN.nextPing) {
+    LAN.nextPing = now + 1000;
+    LAN.pingAt = performance.now();
+    lanSend({type: 'nearby-ping', at: LAN.pingAt});
+  }
+  if (LAN.role === 'guest') {
+    if (!LAN.over && !player.dead && player.life >= 0 && !paused && now + 0.25 >= LAN.nextSend) {
+      LAN.nextSend = lanNextSend(now, LAN.nextSend, LAN_INPUT_INTERVAL);
+      lanSend(lanGuestInput());
+    }
+    return;
+  }
+  const mode = getActiveMode();
+  if (!LAN.over) {
+    mode.timeLeft = Math.max(0, (LAN.deadline - now) / 1000);
+    const [h, g] = lanNearbyScores();
+    const outcome = CORE.lanDuelResult(h, g, LAN.target) ||
+      (mode.timeLeft === 0 ? (h === g ? 'draw' : h > g ? 'host' : 'guest') : null);
+    if (outcome) lanShowResult(outcome);
+  }
+  if (LAN.finalSent || (!LAN.over && now + 0.25 < LAN.nextSend)) return;
+  LAN.nextSend = lanNextSend(now, LAN.nextSend, LAN_SNAPSHOT_INTERVAL);
+  const life = player.life + (LAN.guestActor?.life || 0);
+  const critical = life !== LAN.sentLife || LAN.guestActor?.health < LAN.sentGuestHp || player.health < LAN.sentHostHp;
+  const sent = lanSendNearbyState(critical);
+  if (LAN.over) LAN.finalSent = sent;
+}
+
 function lanFrame(dt) {
   if (!LAN.role || !LAN.connected) return;
+  if (LAN.channel) {
+    if (!LAN.over) {
+      if (LAN.role === 'host') lanHostStepGuest(dt);
+      else lanFollowHost(dt);
+    }
+    return;
+  }
   if (LAN.role === 'host') {
     if (LAN.guestActor) lanHostStepGuest(dt);
     LAN.snapAcc += dt;
@@ -569,7 +927,10 @@ function lanShowResult(winner) {
   const h = lanEl('lan-result-title');
   if (h) h.textContent = title;
   const s = lanEl('lan-result-score');
-  if (s) s.textContent = 'FIRST TO ' + LAN.target;
+  if (s) {
+    const [mine, opponent] = LAN.channel ? lanNearbyScores() : [];
+    s.textContent = LAN.channel ? 'YOU ' + mine + ' · ' + opponent + ' OPPONENT' : 'FIRST TO ' + LAN.target;
+  }
 }
 
 function lanQuit() {

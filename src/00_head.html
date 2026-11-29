@@ -505,7 +505,7 @@
   #nearby-screen label{display:block;margin:8px 0;color:#ffdf8a}
   #nearby-screen textarea{display:block;box-sizing:border-box;width:100%;font:16px monospace;color:#fff;background:#131a15;border:1px solid #89988b;padding:6px;resize:vertical;touch-action:auto}
   #nearby-qr,#nearby-video{display:block;margin:6px auto;max-width:100%;height:auto}
-  #nearby-qr{width:auto;max-height:74vh;image-rendering:pixelated}
+  #nearby-qr{width:min(100%, 72vh, 480px);image-rendering:pixelated}
   #nearby-video{width:min(320px,100%);max-height:55vh;background:#000}
   #nearby-screen [hidden]{display:none!important}
   /* high-contrast enemy markers for colourblind players */
@@ -638,11 +638,11 @@
 <section id="nearby-screen" aria-labelledby="nearby-title" hidden>
   <div class="nearby-panel">
     <h2 id="nearby-title">NEARBY 1v1</h2>
-    <p class="lan-row">Loading Yard · First to 10. Join the same Wi-Fi or hotspot. Once loaded, no internet is needed.</p>
+    <p class="lan-row">Loading Yard · First to 10. Use the same Wi-Fi or compatible hotspot. Open the HTTPS game once on both phones to play offline.</p>
     <p class="lan-row" id="nearby-offline" role="status" hidden></p>
     <div id="nearby-choices">
-      <button class="menu-btn" id="nearby-host">HOST DUEL</button>
-      <button class="menu-btn" id="nearby-join">JOIN DUEL</button>
+      <button class="menu-btn" id="nearby-host">HOST</button>
+      <button class="menu-btn" id="nearby-join">JOIN</button>
     </div>
     <p id="nearby-status" role="status" aria-live="polite"></p>
     <div id="nearby-send" hidden>

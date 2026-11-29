@@ -6,8 +6,10 @@ not proof of deployment status, device support or measured frame-rate improvemen
 
 ## Nearby 1v1 — candidate
 
-- Add a direct browser-to-browser Loading Yard duel alongside PC-hosted LAN. Pair using a two-way QR exchange or paste the invite and reply codes. No external pairing service is used.
-- Run an offline PWA browser probe with the origin shut down, exercising direct pairing and the duel lifecycle. Android–iPhone shared Wi-Fi and hotspot still require physical testing.
+- Pair Nearby 1v1 over shared Wi-Fi or a compatible hotspot using a preloaded HTTPS copy, compact invite and reply QR codes, or copy/paste. The browsers connect directly with host ICE candidates.
+- Replicate walk, run, jump, landing, crouch, slide, sprint, aim, fire, reload and weapon-swap poses in both directions. Preserve short actions across lost movement frames and discard stale and duplicate events across respawns.
+- Keep the host authoritative for kills, respawns, live scores, timer and final result. Retire dead rigs, restore hittable opponents and keep opponents off both minimaps.
+- Add bounded opt-in diagnostics and acceptance probes for offline reopen, pairing, combat, scores and timing.
 
 ## Gameplay polish and minimap strike targeting — candidate
 

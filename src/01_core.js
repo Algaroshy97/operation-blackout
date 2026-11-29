@@ -8734,13 +8734,17 @@ const CORE = (function () {
         pitch: _isNum(a.pitch) ? a.pitch : 0,
         hp: _isNum(a.hp) ? Math.max(0, a.hp) : 0,
         alive: a.alive !== false,
-        kills: _isNum(a.kills) ? a.kills : 0
+        kills: _isNum(a.kills) ? a.kills : 0,
+        ...(_isObj(a.pose) ? { pose: a.pose } : {}),
+        ...(Number.isSafeInteger(a.life) && a.life >= 0 ? { life: a.life } : {}),
+        ...(Number.isSafeInteger(a.deaths) && a.deaths >= 0 ? { deaths: a.deaths } : {})
       });
     }
     return {
       tick: raw.tick,
       actors: actors,
       target: _isPos(raw.target) ? raw.target : 10,
+      ...(_isNum(raw.time) ? { time: Math.max(0, raw.time) } : {}),
       over: !!raw.over,
       winner: (raw.winner === 'host' || raw.winner === 'guest' || raw.winner === 'draw') ? raw.winner : null
     };
