@@ -448,7 +448,14 @@ def run_isolated(args, filter_pat: str) -> int:
     return 0 if passed == len(checks) else 1
 
 
+def _log_phase(label, t0):
+    print(f"  phase {label}: {time.monotonic() - t0:.0f}s", file=sys.stderr, flush=True)
+
+
 def run_gameplay(args, checks, console_errors):
+    """Gameplay acceptance, part 1: the long survival page (checks 1-113k), then real
+    UI deploys of TDM, FFA, Domination and Gun Game. Part 2 is run_gameplay_2."""
+    t_phase = time.monotonic()
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         page = browser.new_page(viewport={"width": 1280, "height": 720})
@@ -5969,13 +5976,14 @@ def run_gameplay(args, checks, console_errors):
                             snowy_switch_teams["tdmSpawnOk"] and snowy_switch_teams["domFlagsOk"])))
 
         # Previous acceptance contexts have finished; retire their render loops
-        # before the independent TDM and graphics UI runs compete for software GPU time.
+        # before the independent TDM/FFA/Domination/Gun Game runs compete for software GPU time.
         for finished_context in list(browser.contexts):
             finished_context.close()
 
-        # Full acceptance includes every mode on each map, not just Urban matches.
-        from probe_map_modes import probe_map_modes
-        checks.extend(probe_map_modes(browser, args.build.resolve().as_uri()))
+        _log_phase('survival-page', t_phase)
+        t_phase = time.monotonic()
+        # The map x mode matrix and the graphics probe run in run_gameplay_2 (its own CI
+        # shard); the four mode pages below stay here so the two halves take similar time.
 
         # 113l) Real TDM deploy through UI, real 6v6 teams, HUD/scoreboard, full match lifecycle, result & restart
         # Acceptance check isolated in a fresh page/context to prevent prior probes' pointer-lock and DOM mutations
@@ -6500,14 +6508,38 @@ def run_gameplay(args, checks, console_errors):
                             gg_check["endedOk"] and gg_check["sbOk"] and gg_check["restartOk"] and
                             gg_check["menuOk"] and gg_check["leftover"])))
 
-        # 113) Clean console throughout gameplay.
+        _log_phase('mode-pages', t_phase)
+
+        # 113) Clean console throughout this shard's pages.
+        checks.append(("no-console-errors", len(console_errors) == 0))
+
+        browser.close()
+
+
+def run_gameplay_2(args, checks, console_errors):
+    """Gameplay acceptance, part 2: every mode on each map, then the graphics UI.
+    Split out of run_gameplay (the longest CI shard) by measured phase time; both
+    parts open their own browser, so neither depends on the other's page state."""
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        uri = args.build.resolve().as_uri()
+
+        # Full acceptance includes every mode on each map, not just Urban matches.
+        t_phase = time.monotonic()
+        from probe_map_modes import probe_map_modes
+        checks.extend(probe_map_modes(browser, uri))
+        _log_phase('map-modes', t_phase)
+
+        t_phase = time.monotonic()
         from probe_graphics import probe_graphics
-        # Retire TDM context so graphics run is also isolated before competing for software GPU time.
+        # Retire the matrix contexts so the graphics run is isolated before competing
+        # for software GPU time.
         for finished_context in list(browser.contexts):
             finished_context.close()
-        probe_graphics(browser, args.build.resolve().as_uri(),
+        probe_graphics(browser, uri,
                        lambda name, ok, detail='': checks.append((name, bool(ok))), console_errors)
-        checks.append(("no-console-errors", len(console_errors) == 0))
+        _log_phase('graphics', t_phase)
+        checks.append(("no-console-errors-map-modes-and-graphics", len(console_errors) == 0))
 
         browser.close()
 
@@ -6606,7 +6638,7 @@ def run_progression_2(args, checks):
 
 
 # Acceptance shards, in default run order. CI runs each as its own matrix job.
-SHARDS = ("gameplay", "lifecycle", "progression", "progression-2")
+SHARDS = ("gameplay", "gameplay-2", "lifecycle", "progression", "progression-2")
 
 
 def main() -> int:
@@ -6646,6 +6678,7 @@ def main() -> int:
 
     for name, run in (
         ("gameplay", lambda: run_gameplay(args, checks, console_errors)),
+        ("gameplay-2", lambda: run_gameplay_2(args, checks, console_errors)),
         ("lifecycle", lambda: run_lifecycle(args, checks)),
         ("progression", lambda: run_progression(args, checks)),
         ("progression-2", lambda: run_progression_2(args, checks)),

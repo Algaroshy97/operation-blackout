@@ -19,6 +19,10 @@ class ProbeShardsTest(unittest.TestCase):
             if fail == 'gameplay':
                 errors.append('test console error')
 
+        def core_2(args, checks, errors):
+            calls.append(('gameplay-2', args.build))
+            checks.append(('core-2-check', True))
+
         def lifecycle(args, checks):
             calls.append(('lifecycle', args.build))
             if fail == 'lifecycle':
@@ -37,7 +41,8 @@ class ProbeShardsTest(unittest.TestCase):
         with patch.object(sys, 'path', [scripts, *sys.path]):
             probe = importlib.import_module('probe_live')
         out = io.StringIO()
-        with patch.object(probe, 'run_gameplay', core), patch.object(probe, 'run_lifecycle', lifecycle), \
+        with patch.object(probe, 'run_gameplay', core), patch.object(probe, 'run_gameplay_2', core_2), \
+             patch.object(probe, 'run_lifecycle', lifecycle), \
              patch.object(probe, 'run_progression', progression), \
              patch.object(probe, 'run_progression_2', progression_2), \
              patch.object(sys, 'argv', ['probe_live.py', '--build', 'fixture.html', *args]), \
@@ -50,7 +55,7 @@ class ProbeShardsTest(unittest.TestCase):
     def test_shards_partition_default_report(self):
         status, full, calls = self.invoke()
         self.assertEqual(status, 0)
-        self.assertEqual(calls, ['gameplay', 'lifecycle', 'progression', 'progression-2'])
+        self.assertEqual(calls, ['gameplay', 'gameplay-2', 'lifecycle', 'progression', 'progression-2'])
         self.assertEqual(list(self.shards), calls, 'SHARDS must list every runner in run order')
         combined = []
         for shard in self.shards:

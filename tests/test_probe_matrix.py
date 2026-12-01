@@ -105,10 +105,18 @@ exec(compile(ast.fix_missing_locations(ast.Module(body=[ast.Expr(value=call)], t
 
     def test_full_probe_invokes_matrix(self):
         tree = ast.parse((ROOT / 'scripts/probe_live.py').read_text())
-        main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'run_gameplay')
-        calls = [n for n in ast.walk(main) if isinstance(n, ast.Call)
-                 and isinstance(n.func, ast.Name) and n.func.id == 'probe_map_modes']
-        self.assertEqual(len(calls), 1, 'full acceptance must execute the map/mode matrix')
+        runners = [n for n in tree.body if isinstance(n, ast.FunctionDef)
+                   and n.name in ('run_gameplay', 'run_gameplay_2')]
+        self.assertEqual(len(runners), 2)
+        for fn in ('probe_map_modes', 'probe_graphics'):
+            calls = [n for r in runners for n in ast.walk(r) if isinstance(n, ast.Call)
+                     and isinstance(n.func, ast.Name) and n.func.id == fn]
+            self.assertEqual(len(calls), 1, f'full acceptance must execute {fn} exactly once')
+            self.assertFalse(any(isinstance(t, ast.Try) and calls[0] in ast.walk(t)
+                                 for r in runners for t in ast.walk(r)), f'{fn} failures must propagate')
+        # Each gameplay half must gate on the console errors its own pages produce.
+        for r in runners:
+            self.assertIn('no-console-errors', ast.unparse(r), r.name)
 
     def test_full_probe_invokes_touch_lifecycle(self):
         tree = ast.parse((ROOT / 'scripts/probe_live.py').read_text())
@@ -200,7 +208,7 @@ exec(compile(ast.fix_missing_locations(ast.Module(body=[ast.Expr(value=call)], t
         self.assertIn("full-ci", browser, 'a PR must be able to request the matrix explicitly')
         self.assertIn("'refs/heads/release/'", browser)
         # Each shard must still be a separate job so one hang cannot stall the rest.
-        self.assertIn('shard: [gameplay, lifecycle, progression, progression-2, mobile, nearby-lan]', browser)
+        self.assertIn('shard: [gameplay, gameplay-2, lifecycle, progression, progression-2, mobile, nearby-lan]', browser)
         # Every probe_live.py shard must have its own CI job, or its checks silently stop running.
         sys.path.insert(0, str(ROOT / 'scripts'))
         import probe_live
