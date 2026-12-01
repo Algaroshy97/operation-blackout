@@ -127,11 +127,17 @@ exec(compile(ast.fix_missing_locations(ast.Module(body=[ast.Expr(value=call)], t
     def test_legacy_migration_probe_is_a_required_gate_with_base_history(self):
         tree = ast.parse((ROOT / 'scripts/probe_live.py').read_text())
         main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'run_progression')
-        calls = [n for n in ast.walk(main) if isinstance(n, ast.Call)
-                 and isinstance(n.func, ast.Name) and n.func.id == 'probe_stage2_legacy_build']
+        # Called directly, or handed to _timed_probe (which logs its duration).
+        calls = [n for n in ast.walk(main) if isinstance(n, ast.Call) and (
+                 (isinstance(n.func, ast.Name) and n.func.id == 'probe_stage2_legacy_build') or
+                 (isinstance(n.func, ast.Name) and n.func.id == '_timed_probe' and any(
+                     isinstance(a, ast.Name) and a.id == 'probe_stage2_legacy_build' for a in n.args)))]
         self.assertEqual(len(calls), 1)
         self.assertFalse(any(isinstance(n, ast.Try) and calls[0] in ast.walk(n)
                              for n in ast.walk(main)), 'probe failures must propagate')
+        timed = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == '_timed_probe')
+        self.assertFalse(any(isinstance(n, ast.Try) for n in ast.walk(timed)),
+                         '_timed_probe must not swallow probe failures')
         self.assertIn('fetch-depth: 0', (ROOT / '.github/workflows/ci.yml').read_text())
         # The browser lane must keep headroom for the legacy migration probe. This used to
         # pin "timeout-minutes: 90" on a single monolithic job; now the matrix job owns it.
@@ -176,6 +182,11 @@ exec(compile(ast.fix_missing_locations(ast.Module(body=[ast.Expr(value=call)], t
         for suite in ('tests.test_release_build', 'tests.test_probe_matrix',
                       'tests.test_probe_shards', 'tests.test_accept_receipts'):
             self.assertIn(suite, dev.FAST_PY, f'{suite} must gate every push, not only the full lane')
+        # Any Python suite that needs no browser belongs in the fast lane; four of them
+        # once sat outside every CI job.
+        for f in ROOT.glob('tests/test_*.py'):
+            if not dev._needs_browser(f):
+                self.assertIn('tests.' + f.stem, dev.FAST_PY, f'{f.name} needs no browser; gate it in FAST_PY')
 
     def test_prs_run_once_not_twice(self):
         text = self.workflow()
@@ -189,7 +200,12 @@ exec(compile(ast.fix_missing_locations(ast.Module(body=[ast.Expr(value=call)], t
         self.assertIn("full-ci", browser, 'a PR must be able to request the matrix explicitly')
         self.assertIn("'refs/heads/release/'", browser)
         # Each shard must still be a separate job so one hang cannot stall the rest.
-        self.assertIn('shard: [gameplay, lifecycle, progression, mobile, nearby-lan]', browser)
+        self.assertIn('shard: [gameplay, lifecycle, progression, progression-2, mobile, nearby-lan]', browser)
+        # Every probe_live.py shard must have its own CI job, or its checks silently stop running.
+        sys.path.insert(0, str(ROOT / 'scripts'))
+        import probe_live
+        for shard in probe_live.SHARDS:
+            self.assertRegex(browser, r'shard: \[[^\]]*(?<![\w-])' + re.escape(shard) + r'(?![\w-])', shard)
         # test_pwa_build boots a real HTTP server (~3 min); it belongs to the matrix lane.
         self.assertIn('tests.test_pwa_build', browser)
         self.assertIn('tests/probe_nearby.py', browser)

@@ -4,7 +4,7 @@ name: CI
 #
 #   fast lane  (every PR head, master, release/*)   ~35 s
 #       build determinism + all JS and Python tests + committed-artifact guard
-#   full lane  (deliberate)                  ~15 min (5 shards; the longest sets wall time)
+#   full lane  (deliberate)                  6 parallel shards; the longest sets wall time
 #       browser acceptance matrix, only when asked:
 #         - workflow_dispatch
 #         - a PR carrying the `full-ci` label
@@ -108,8 +108,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # mobile-offline used to run all of this serially (~16 min, the longest shard).
-        shard: [gameplay, lifecycle, progression, mobile, nearby-lan]
+        # Shards are split so no single job dominates: mobile-offline (16 min serial) became
+        # mobile + nearby-lan, and progression (~19 min) became progression + progression-2.
+        shard: [gameplay, lifecycle, progression, progression-2, mobile, nearby-lan]
     steps:
       - uses: actions/checkout@v4
         with:

@@ -40,8 +40,8 @@ a substitute for full release acceptance.
 
 Open or update a PR as soon as the fast checks and targeted regression pass.
 GitHub Actions uploads `operation-blackout-preview` from the fast job, then
-checks the same built files with five independent jobs: gameplay, lifecycle,
-progression, mobile (controls, cold shot, offline PWA) and nearby-lan. Download the preview from the run's Artifacts
+checks the same built files with six independent jobs: gameplay, lifecycle,
+progression, progression-2, mobile (controls, cold shot, offline PWA) and nearby-lan. Download the preview from the run's Artifacts
 section without waiting for those jobs; it is not the public release. Feature
 branches use PR CI, not a second duplicate push run (`push` is limited to
 `master` and `release/**`). To run the full workflow
@@ -72,9 +72,9 @@ On Linux, Playwright may also need system dependencies; use
 opens the local `dist/Operation Blackout.html` through `file://` and drives the real
 UI before probing gameplay state. It is not a hosted-deployment check. Require
 exit code 0, all reported checks passing and an empty `console_errors` list.
-With no arguments the probe still runs all three gameplay shards in order.
-Use `--shard gameplay`, `--shard lifecycle`, or `--shard progression` to
-reproduce one CI shard locally. The final `test` check and release-named uploads
+With no arguments the probe still runs all four probe shards in order.
+Use `--shard gameplay`, `--shard lifecycle`, `--shard progression` or
+`--shard progression-2` to reproduce one CI shard locally. The final `test` check and release-named uploads
 require all shards plus the mobile, first-shot and offline suite to pass.
 
 For a non-mutating build comparison, write outside the repository instead:

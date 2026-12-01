@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -6538,59 +6539,74 @@ def run_lifecycle(args, checks):
     checks.append(('stage1-touch-lifecycle', True))
 
 
-def run_progression(args, checks):
+def _timed_probe(label, fn, build):
+    """Run one sub-probe with its stdout on stderr and log its wall time, so CI logs
+    show which probes dominate a shard when it needs rebalancing."""
     from contextlib import redirect_stdout
-    from probe_stage2_weapons import main as probe_stage2_weapons
+    t0 = time.monotonic()
     with redirect_stdout(sys.stderr):
-        probe_stage2_weapons(args.build)
+        fn(build)
+    print(f"  probe {label}: {time.monotonic() - t0:.0f}s", file=sys.stderr, flush=True)
+
+
+def run_progression(args, checks):
+    # Progression acceptance, part 1: rank-one loadout, perk, gunsmith, attachments,
+    # save migration and the legacy-build upgrade. Part 2 is run_progression_2; the
+    # split is by measured probe time (each probe logs its duration) so the two CI
+    # jobs finish close together.
+    from probe_stage2_weapons import main as probe_stage2_weapons
+    _timed_probe('stage2-weapons', probe_stage2_weapons, args.build)
     checks.append(('stage2-rank-one-weapons', True))
 
     from probe_stage2_perk import main as probe_stage2_perk
-    with redirect_stdout(sys.stderr):
-        probe_stage2_perk(args.build)
+    _timed_probe('stage2-perk', probe_stage2_perk, args.build)
     checks.append(('stage2-starting-perk', True))
 
     from probe_stage2_gunsmith import main as probe_stage2_gunsmith
-    with redirect_stdout(sys.stderr):
-        probe_stage2_gunsmith(args.build)
+    _timed_probe('stage2-gunsmith', probe_stage2_gunsmith, args.build)
     checks.append(('stage2-sidearm-gunsmith', True))
 
-    from probe_stage2_cosmetics import main as probe_stage2_cosmetics
     from probe_stage2_migration import main as probe_stage2_migration
     from probe_stage2_attachment_matrix import main as probe_stage2_attachment_matrix
-    with redirect_stdout(sys.stderr):
-        probe_stage2_cosmetics(args.build)
-        probe_stage2_migration(args.build)
-        probe_stage2_attachment_matrix(args.build)
-    checks.extend([('stage2-cosmetics', True), ('stage2-migration', True), ('stage2-attachments', True)])
+    _timed_probe('stage2-migration', probe_stage2_migration, args.build)
+    _timed_probe('stage2-attachment-matrix', probe_stage2_attachment_matrix, args.build)
+    checks.extend([('stage2-migration', True), ('stage2-attachments', True)])
+
+    from probe_stage2_legacy_build import main as probe_stage2_legacy_build
+    _timed_probe('stage2-legacy-build', probe_stage2_legacy_build, args.build)
+    checks.append(('stage2-legacy-build', True))
+
+
+def run_progression_2(args, checks):
+    # Progression acceptance, part 2: cosmetics, the wave challenge and the
+    # weapon-handling comparisons (sway, magazines, resupply, recoil, pellets, spread).
+    from probe_stage2_cosmetics import main as probe_stage2_cosmetics
+    _timed_probe('stage2-cosmetics', probe_stage2_cosmetics, args.build)
+    checks.append(('stage2-cosmetics', True))
 
     from probe_stage2_review import main as probe_stage2_review
     from probe_stage2_review_mag import main as probe_stage2_review_mag
     from probe_stage2_resupply import main as probe_stage2_resupply
-    with redirect_stdout(sys.stderr):
-        probe_stage2_review(args.build)
-        probe_stage2_review_mag(args.build)
-        probe_stage2_resupply(args.build)
+    _timed_probe('stage2-review', probe_stage2_review, args.build)
+    _timed_probe('stage2-review-mag', probe_stage2_review_mag, args.build)
+    _timed_probe('stage2-resupply', probe_stage2_resupply, args.build)
     checks.extend([('stage2-sway-shot', True), ('stage2-mag-comparison', True), ('stage2-resupply', True)])
 
     from probe_stage2_recoil_review import main as probe_stage2_recoil_review
     from probe_stage2_pellet_review import main as probe_stage2_pellet_review
     from probe_stage2_compound_spread import main as probe_stage2_compound_spread
-    with redirect_stdout(sys.stderr):
-        probe_stage2_recoil_review(args.build)
-        probe_stage2_pellet_review(args.build)
-        probe_stage2_compound_spread(args.build)
+    _timed_probe('stage2-recoil-review', probe_stage2_recoil_review, args.build)
+    _timed_probe('stage2-pellet-review', probe_stage2_pellet_review, args.build)
+    _timed_probe('stage2-compound-spread', probe_stage2_compound_spread, args.build)
     checks.extend([('stage2-horizontal-recoil', True), ('stage2-pellet-comparison', True), ('stage2-compound-spread', True)])
 
     from probe_stage2_wave_challenge import main as probe_stage2_wave_challenge
-    with redirect_stdout(sys.stderr):
-        probe_stage2_wave_challenge(args.build)
+    _timed_probe('stage2-wave-challenge', probe_stage2_wave_challenge, args.build)
     checks.append(('stage2-wave-challenge', True))
 
-    from probe_stage2_legacy_build import main as probe_stage2_legacy_build
-    with redirect_stdout(sys.stderr):
-        probe_stage2_legacy_build(args.build)
-    checks.append(('stage2-legacy-build', True))
+
+# Acceptance shards, in default run order. CI runs each as its own matrix job.
+SHARDS = ("gameplay", "lifecycle", "progression", "progression-2")
 
 
 def main() -> int:
@@ -6605,8 +6621,8 @@ def main() -> int:
                     help="Alias for --filter to run isolated integration checks")
     ap.add_argument("--suite", type=str, default="",
                     help="Predefined check suite: checkpoint, snowy, modes, graphics, or all")
-    ap.add_argument("--shard", choices=("gameplay", "lifecycle", "progression"),
-                    help="Run one part of full acceptance (default: all three)")
+    ap.add_argument("--shard", choices=SHARDS,
+                    help="Run one part of full acceptance (default: all of them, in order)")
     args = ap.parse_args()
     if args.shard and (args.filter or args.check or args.isolate or args.suite):
         ap.error("--shard cannot be combined with isolated checks")
@@ -6632,6 +6648,7 @@ def main() -> int:
         ("gameplay", lambda: run_gameplay(args, checks, console_errors)),
         ("lifecycle", lambda: run_lifecycle(args, checks)),
         ("progression", lambda: run_progression(args, checks)),
+        ("progression-2", lambda: run_progression_2(args, checks)),
     ):
         if args.shard in (None, name):
             print(f"Acceptance shard: {name}", file=sys.stderr, flush=True)
