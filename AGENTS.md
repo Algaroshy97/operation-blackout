@@ -116,7 +116,7 @@ Typical reading cost for steps 1–3: **about 6–12k tokens**. Opening `01_core
   diff.
 - **Fast lane:** runs automatically on every PR head, master and `release/**`. It is a
   single run per head. Feature-branch pushes no longer trigger a duplicate run.
-- **Full browser matrix:** 5 parallel shards, about 15 min. It runs only when asked:
+- **Full browser matrix:** 6 parallel shards, about 16 min. It runs only when asked:
   `scripts/gate.sh full <PR>` labels the PR `full-ci` and waits for the result. Start
   it once, after the review is clean, rather than after every push.
 - **Merging:** `scripts/gate.sh merge <PR>` refuses unless a full run exists for that

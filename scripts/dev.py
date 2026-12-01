@@ -33,7 +33,11 @@ CORE_SRC = "src/01_core.js"
 CORE_DIR = "tests/core"
 # Python suites that need no browser and finish in seconds (the CI fast lane).
 FAST_PY = ["tests.test_release_build", "tests.test_probe_matrix",
-           "tests.test_probe_shards", "tests.test_accept_receipts"]
+           "tests.test_probe_shards", "tests.test_accept_receipts",
+           # Browser-free evidence/guard suites (each well under 1 s).
+           "tests.test_movement_music_evidence", "tests.test_movement_paired_cues",
+           "tests.test_music_evidence_guards", "tests.test_probe_movement_masking_matched",
+           "tests.test_dev_tool"]
 SHIP_PY = ["tests.test_release_build"]
 # Non-src files whose tests are known by name.
 FIXED = {
@@ -49,6 +53,21 @@ GREP_EXCLUDES = [":(exclude)src/05_assets.js", ":(exclude)src/06_menu_assets.js"
 
 def rel(p: Path) -> str:
     return p.relative_to(ROOT).as_posix()
+
+
+def repo_relative(arg: str) -> str:
+    """A user-supplied path as a repo-relative POSIX path. Only a literal leading "./"
+    is removed: `str.lstrip("./")` would also eat the dot of `.github/...`."""
+    p = Path(arg)
+    if p.is_absolute():
+        try:
+            return p.resolve().relative_to(ROOT).as_posix()
+        except ValueError:
+            return p.as_posix()
+    s = p.as_posix()
+    while s.startswith("./"):
+        s = s[2:]
+    return s
 
 
 def git(*args: str) -> str:
@@ -296,7 +315,7 @@ def cmd_test(a: argparse.Namespace) -> int:
         js.discard("tests/test_core.js")
         js.update(core_test_files())
     elif a.paths:
-        js, py, notes = plan_for([Path(p).as_posix().lstrip("./") for p in a.paths], merge_base(a.base))
+        js, py, notes = plan_for([repo_relative(p) for p in a.paths], merge_base(a.base))
     else:
         base = merge_base(a.base)
         changed = changed_files(base)
@@ -437,13 +456,16 @@ def cmd_snapshots(a: argparse.Namespace) -> int:
         print("refusing: destination must be outside the repository so tools stop scanning it")
         return 1
     dest.mkdir(parents=True, exist_ok=True)
+    moved = skipped = 0
     for p in snaps:
         target = dest / p.name
         if target.exists():
             print("skip (exists):", target)
+            skipped += 1
             continue
         shutil.move(str(p), str(target))
-    print(f"moved {len(snaps)} files to {dest}")
+        moved += 1
+    print(f"moved {moved} files to {dest}" + (f", skipped {skipped} already there" if skipped else ""))
     return 0
 
 

@@ -4,6 +4,12 @@ Recent changes verified against the repository's commit history and diffs, newes
 first. This is not a complete release archive. Commit titles are historical labels,
 not proof of deployment status, device support or measured frame-rate improvements.
 
+## Developer workflow — CI follow-ups
+
+- No gameplay change. Gate four browser-free Python suites that no CI job ran (`test_movement_music_evidence`, `test_movement_paired_cues`, `test_music_evidence_guards`, `test_probe_movement_masking_matched`), and guard that every browser-free suite stays in the fast lane.
+- Split the ~19-minute `progression` browser shard into `progression` and `progression-2`; each sub-probe now logs its wall time so shards can be rebalanced from CI logs.
+- `scripts/dev.py`: keep leading-dot paths such as `.github/...` intact, and report only the snapshot files actually moved.
+
 ## Developer workflow — cheaper agent loop
 
 - No gameplay change. Split the 11k-line `tests/test_core.js` into ten subsystem files under `tests/core/`; `tests/test_core.js` still runs all 442 tests and remains the ship gate.
