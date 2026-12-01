@@ -23,8 +23,15 @@ one giant source file. It does not by itself explain frame-time problems.
 From the repository root, with Python 3 and Node.js installed:
 
 ```bash
-node --test tests/*.js && python3 scripts/build.py .
+python3 scripts/dev.py test        # only the suites your change touches, quiet output
+python3 scripts/dev.py gate        # build + ship gates (test_core.js + release suite)
+python3 scripts/dev.py gate --full # build + every JS/Python suite, same as the CI fast lane
 ```
+
+`scripts/dev.py` runs the same `node --test` / `unittest` suites but prints one
+line per suite and only failing-test details. AGENTS.md has the module map and the
+token-cheap workflow for AI agents. The core-rule tests live in `tests/core/`, one
+file per `src/01_core.js` subsystem; `tests/test_core.js` loads them all.
 
 Open `dist/Operation Blackout.html` to try the change immediately. For UI or
 input changes, also run the relevant Chromium test or isolated probe (for
@@ -33,10 +40,11 @@ a substitute for full release acceptance.
 
 Open or update a PR as soon as the fast checks and targeted regression pass.
 GitHub Actions uploads `operation-blackout-preview` from the fast job, then
-checks the same built files with four independent jobs: gameplay, lifecycle,
-progression, and mobile/offline. Download the preview from the run's Artifacts
+checks the same built files with five independent jobs: gameplay, lifecycle,
+progression, mobile (controls, cold shot, offline PWA) and nearby-lan. Download the preview from the run's Artifacts
 section without waiting for those jobs; it is not the public release. Feature
-branches use PR CI, not a second duplicate push run. To run the full workflow
+branches use PR CI, not a second duplicate push run (`push` is limited to
+`master` and `release/**`). To run the full workflow
 without a PR, use the Actions **Run workflow** button or `gh workflow run ci.yml
 --ref <branch>`.
 

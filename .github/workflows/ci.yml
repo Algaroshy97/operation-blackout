@@ -2,9 +2,9 @@ name: CI
 
 # Two tiers on purpose.
 #
-#   fast lane  (always, every push/branch)   ~2 min
+#   fast lane  (every PR head, master, release/*)   ~35 s
 #       build determinism + all JS and Python tests + committed-artifact guard
-#   full lane  (deliberate)                  ~19 min
+#   full lane  (deliberate)                  ~15 min (5 shards; the longest sets wall time)
 #       browser acceptance matrix, only when asked:
 #         - workflow_dispatch
 #         - a PR carrying the `full-ci` label
@@ -19,8 +19,12 @@ name: CI
 # untracked (see .gitignore). The fast lane publishes the build hash so an
 # acceptance receipt can be tied to a specific commit.
 
+# Feature branches get CI through their pull request only. A bare `push:` also ran
+# the identical fast lane for every PR commit, so each head had two runs to wait on
+# and read. Branches without a PR: `gh workflow run ci.yml --ref <branch>`.
 on:
   push:
+    branches: [master, 'release/**']
   pull_request:
   workflow_dispatch:
 
@@ -55,10 +59,12 @@ jobs:
             echo "$tracked"
             exit 1
           fi
-      - name: JavaScript regression tests
-        run: node --test tests/*.js
-      - name: Release build and probe routing tests
-        run: python -m unittest tests.test_release_build tests.test_probe_matrix tests.test_probe_shards tests.test_accept_receipts -v
+      # Same suites as before (every tests/*.js + tests/core/*.test.js + tests/*.mjs,
+      # then the release/probe-routing Python tests). scripts/dev.py prints one line per
+      # suite and only the failing tests' details, so `gh run view --log-failed` stays
+      # a few KB instead of ~70 KB of passing-test names.
+      - name: JavaScript and Python regression tests
+        run: python scripts/dev.py test --all
       - name: Build preview
         run: python scripts/build.py .
       - name: Record build hash
@@ -102,7 +108,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [gameplay, lifecycle, progression, mobile-offline]
+        # mobile-offline used to run all of this serially (~16 min, the longest shard).
+        shard: [gameplay, lifecycle, progression, mobile, nearby-lan]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -127,14 +134,16 @@ jobs:
           python -m pip install -r requirements.txt
           python -m playwright install --with-deps chromium
       - name: Gameplay acceptance shard
-        if: matrix.shard != 'mobile-offline'
+        if: matrix.shard != 'mobile' && matrix.shard != 'nearby-lan'
         env:
           SHARD: ${{ matrix.shard }}
         run: python scripts/probe_live.py --shard "$SHARD"
       - name: Mobile controls, cold shot, and offline PWA
-        if: matrix.shard == 'mobile-offline'
+        if: matrix.shard == 'mobile'
+        run: python -m unittest tests.test_mobile_browser_features tests.test_first_shot_probe tests.test_pwa_build -v
+      - name: Nearby pairing and LAN duel
+        if: matrix.shard == 'nearby-lan'
         run: |
-          python -m unittest tests.test_mobile_browser_features tests.test_first_shot_probe tests.test_pwa_build -v
           python -u tests/probe_nearby.py
           python -u tests/probe_lan_duel.py
 

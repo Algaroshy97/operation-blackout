@@ -118,7 +118,11 @@ exec(compile(ast.fix_missing_locations(ast.Module(body=[ast.Expr(value=call)], t
         self.assertEqual(len(calls), 1, 'full acceptance must execute the production touch lifecycle')
 
     def test_ci_runs_contract_guards(self):
-        self.assertIn('tests.test_probe_matrix', (ROOT / '.github/workflows/ci.yml').read_text())
+        # CI runs `scripts/dev.py test --all`, whose Python set is dev.FAST_PY.
+        self.assertIn('python scripts/dev.py test --all', (ROOT / '.github/workflows/ci.yml').read_text())
+        sys.path.insert(0, str(ROOT))
+        from scripts import dev
+        self.assertIn('tests.test_probe_matrix', dev.FAST_PY)
 
     def test_legacy_migration_probe_is_a_required_gate_with_base_history(self):
         tree = ast.parse((ROOT / 'scripts/probe_live.py').read_text())
@@ -161,10 +165,23 @@ exec(compile(ast.fix_missing_locations(ast.Module(body=[ast.Expr(value=call)], t
 
     def test_fast_lane_runs_every_unit_suite_on_every_push(self):
         build = self.job_block('build')
-        self.assertIn('node --test tests/*.js', build)
+        # The fast lane runs the suites through scripts/dev.py (compact logs); check that
+        # its "--all" set really is every JS suite plus the four fast Python modules.
+        self.assertIn('python scripts/dev.py test --all', build)
+        sys.path.insert(0, str(ROOT))
+        from scripts import dev
+        js = set(dev.all_js_tests()) | set(dev.core_test_files())
+        for f in list(ROOT.glob('tests/*.js')) + list(ROOT.glob('tests/*.mjs')) + list(ROOT.glob('tests/core/*.test.js')):
+            self.assertIn(f.relative_to(ROOT).as_posix(), js, f'{f.name} must gate every push')
         for suite in ('tests.test_release_build', 'tests.test_probe_matrix',
                       'tests.test_probe_shards', 'tests.test_accept_receipts'):
-            self.assertIn(suite, build, f'{suite} must gate every push, not only the full lane')
+            self.assertIn(suite, dev.FAST_PY, f'{suite} must gate every push, not only the full lane')
+
+    def test_prs_run_once_not_twice(self):
+        text = self.workflow()
+        self.assertIn('  pull_request:', text)
+        self.assertIn("branches: [master, 'release/**']", text,
+                      'push must not re-run the PR fast lane for feature branches')
 
     def test_full_acceptance_is_deliberate_not_per_push(self):
         browser = self.browser_job()
@@ -172,9 +189,11 @@ exec(compile(ast.fix_missing_locations(ast.Module(body=[ast.Expr(value=call)], t
         self.assertIn("full-ci", browser, 'a PR must be able to request the matrix explicitly')
         self.assertIn("'refs/heads/release/'", browser)
         # Each shard must still be a separate job so one hang cannot stall the rest.
-        self.assertIn('shard: [gameplay, lifecycle, progression, mobile-offline]', browser)
+        self.assertIn('shard: [gameplay, lifecycle, progression, mobile, nearby-lan]', browser)
         # test_pwa_build boots a real HTTP server (~3 min); it belongs to the matrix lane.
         self.assertIn('tests.test_pwa_build', browser)
+        self.assertIn('tests/probe_nearby.py', browser)
+        self.assertIn('tests/probe_lan_duel.py', browser)
 
     def test_generated_build_is_not_committed(self):
         self.assertIn('git ls-files dist', self.job_block('build'),

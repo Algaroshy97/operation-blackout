@@ -4,6 +4,12 @@ Recent changes verified against the repository's commit history and diffs, newes
 first. This is not a complete release archive. Commit titles are historical labels,
 not proof of deployment status, device support or measured frame-rate improvements.
 
+## Developer workflow — cheaper agent loop
+
+- No gameplay change. Split the 11k-line `tests/test_core.js` into ten subsystem files under `tests/core/`; `tests/test_core.js` still runs all 442 tests and remains the ship gate.
+- Add `scripts/dev.py` (stdlib only): affected-test runner, quiet ship gate, file outlines, capped code grep and a snapshot mover. Add `AGENTS.md` with the module map and fast-path commands.
+- CI: one fast-lane run per PR head instead of two, compact test logs, `tests/test_lan_host.mjs` now gated, and the 16-minute mobile/offline browser shard split in two.
+
 ## Nearby 1v1 — candidate
 
 - Pair Nearby 1v1 over shared Wi-Fi or a compatible hotspot using a preloaded HTTPS copy, compact invite and reply QR codes, or copy/paste. The browsers connect directly with host ICE candidates.

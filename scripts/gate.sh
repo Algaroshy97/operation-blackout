@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # One entrypoint for the whole loop. Replaces "remember the right sequence".
 #
-#   scripts/gate.sh fast          ~15 s   build + every JS/Python test (run before every commit)
-#   scripts/gate.sh full          ~20 min request full browser acceptance for HEAD and wait
+#   scripts/gate.sh fast          ~10 s   build + every JS/Python test (= CI fast lane), quiet
+#   scripts/gate.sh full          ~15 min request full browser acceptance for HEAD and wait
 #   scripts/gate.sh ci            ~2 s   assert a CI run exists for HEAD and is green
 #   scripts/gate.sh merge [PR]    gate    refuse to merge unless a GREEN full run exists for the exact head
 #   scripts/gate.sh publish [PR|-]  gate  merge, publish, and verify the public bytes
@@ -22,13 +22,9 @@ say() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 die() { printf '\033[31mFAIL: %s\033[0m\n' "$*" >&2; exit 1; }
 
 fast() {
-  say "build (deterministic)"
-  python3 scripts/build.py .
-  say "JavaScript regression tests"
-  node --test tests/*.js
-  say "release build and probe routing tests"
-  python3 -m unittest tests.test_release_build tests.test_probe_matrix tests.test_probe_shards tests.test_accept_receipts
-  say "fast gate green: $(python3 -c "import hashlib,pathlib;print(hashlib.sha256(pathlib.Path('dist/Operation Blackout.html').read_bytes()).hexdigest()[:16])")"
+  # scripts/build.py + every JS suite + the four fast Python suites, one line each;
+  # only failing tests are printed in full. Same suites as the CI fast lane.
+  python3 scripts/dev.py gate --full
 }
 
 # Run id of the newest run for $1 (event filter optional) at $SHA.
@@ -79,7 +75,7 @@ full() {
     sleep 5
   done
   [ -n "$id" ] || die "no full run appeared for ${sha:0:8} after 2 minutes"
-  say "watching run $id (~12 min, 4 shards in parallel)"
+  say "watching run $id (~15 min, 5 shards in parallel)"
   gh run watch "$id" --exit-status
   say "full acceptance green for ${sha:0:8}"
 }
@@ -110,7 +106,7 @@ merge() {
       --jq "[.workflow_runs[] | select(.head_sha==\"$head\") | select(.event==\"pull_request\")] | sort_by(.created_at) | last | .id // empty")
     [ -n "$rid" ] || die "no full acceptance run for ${head:0:8} — run: scripts/gate.sh full $pr"
     gh api "repos/$REPO/actions/runs/$rid/jobs?per_page=100" \
-      --jq '[.jobs[] | select(.name|startswith("Browser /")) | .conclusion] | if length < 4 then "missing" else (unique|join(",")) end' \
+      --jq '[.jobs[] | select(.name|startswith("Browser /")) | .conclusion] | if length < 5 then "missing" else (unique|join(",")) end' \
       | grep -qx success || die "full browser acceptance is not green for ${head:0:8} — run: scripts/gate.sh full $pr"
   fi
   say "merging PR #$pr at ${head:0:8}"
