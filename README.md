@@ -98,6 +98,9 @@ python3 scripts/build.py .   # builds both the standalone HTML and dist/pwa/
 
 Run all JavaScript regression files, the Python release-integrity suite, and the browser acceptance probe. The Node and Python suites do not require a GPU; the browser probe requires Chromium with WebGL support.
 
+For a quiet one-line-per-suite run of the same suites, use `python3 scripts/dev.py gate --full`
+(see AGENTS.md).
+
 ```bash
 node --test tests/*.js                      # all JavaScript regression suites
 python3 -m unittest tests.test_release_build # build integrity + core Node tests
@@ -108,7 +111,7 @@ The Python suite invokes only `tests/test_core.js`, not all JavaScript suites, s
 the explicit `tests/*.js` command as well. Other suites cover combat integration,
 mobile input/artwork and CPU/HUD optimization regressions.
 
-`tests/test_core.js` executes the real rules from `src/01_core.js` — enemy pathfinding
+`tests/test_core.js` (which loads the per-subsystem files in `tests/core/`) executes the real rules from `src/01_core.js` — enemy pathfinding
 reachability, collision sub-stepping, damage falloff, spawn validity, wave scaling. Each
 regression test names the audit ID it guards, so reintroducing a fixed defect fails here.
 
