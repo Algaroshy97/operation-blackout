@@ -308,7 +308,7 @@ const _casingVelOut = { x: 0, y: 0, z: 0 };
 const _casingPhysOut = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, spinX: 0, spinY: 0, spinZ: 0, rest: false, bounced: false };
 const _casingRotOut = { rotX: 0, rotY: 0, rotZ: 0 };
 
-function getCasingRecord(m, vx, vy, vz, sx, sy, sz, weaponType) {
+function getCasingRecord(m, vx, vy, vz, sx, sy, sz, feelKey) {
   const r = casingRecPool.length > 0 ? casingRecPool.pop() : {
     m: null, v: new THREE.Vector3(), spin: new THREE.Vector3(), life: 0, rest: false, ry: 0, feelKey: ''
   };

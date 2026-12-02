@@ -7279,8 +7279,8 @@ const CORE = (function () {
   function lowAmmoSound(ammo, mag, feelKey) {
     if (!_isPos(ammo) || !_isPos(mag)) return null;
     const threshold = Math.ceil(mag * AMMO_LOW_RATIO);
-    // One warning at the threshold for the tube; cap repeated warnings for mags.
-    if (feelKey === 'SG') return ammo === threshold ? 'low_ammo' : null;
+    // Warn once at the threshold for the tube and belt; cap other repeats.
+    if (feelKey === 'SG' || feelKey === 'LMG') return ammo === threshold ? 'low_ammo' : null;
     const cap = feelKey === 'PST' ? 2 : lowAmmoThreshold(feelKey);
     return ammo <= Math.min(threshold, cap) ? 'low_ammo' : null;
   }

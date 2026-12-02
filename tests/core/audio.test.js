@@ -10,6 +10,7 @@ test('S5-02: ratio gates low-ammo cues without nagging through the whole magazin
   assert.deepStrictEqual(cues(6, 'SG'), [2]);
   assert.deepStrictEqual(cues(8, 'PST'), [2, 1]);
   assert.strictEqual(cues(30, 'AR').length, 5);
+  assert.deepStrictEqual(cues(100, 'LMG'), [Math.ceil(100 * CORE.AMMO_LOW_RATIO)]);
   assert.deepStrictEqual(cues(8, 'AR'), [2, 1]);
   assert.strictEqual(CORE.lowAmmoSound(0, 6, 'SG'), null);
   assert.strictEqual(CORE.lowAmmoSound(1, 0, 'PST'), null);
