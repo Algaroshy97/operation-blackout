@@ -4,6 +4,10 @@ Recent changes verified against the repository's commit history and diffs, newes
 first. This is not a complete release archive. Commit titles are historical labels,
 not proof of deployment status, device support or measured frame-rate improvements.
 
+## Docs — Stage 5 gameplay plan
+
+- No gameplay change. Add the 2026-12-02 hands-on gameplay audit (`docs/audits/2026-12-02-gameplay.md`) and a Stage 5 section in `ROADMAP.md`: delivery rules for agents and 18 task cards (`S5-01`…`S5-18`) with evidence, files, tests, acceptance, size and dependencies. Mark `AUDIT_AND_ROADMAP.md` and `COD_ROADMAP.md` as history and point `AGENTS.md` at Stage 5.
+
 ## Developer workflow — progression shard rebalance
 
 - No gameplay change. Rebalance the progression shards from CI per-probe timings (365 s / 516 s): `stage2-resupply` (~79 s) moves from `progression-2` to `progression`. A contract test now checks that the two runners run every progression probe exactly once.

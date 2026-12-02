@@ -1,5 +1,7 @@
 # Operation Blackout — Audit & Roadmap
 
+> **History.** This document is a record of earlier phases. Current work lives in [`ROADMAP.md`](ROADMAP.md) → Stage 5.
+
 > ## Status — Phases 0-13 complete, plus two physics passes (2026-09-12)
 >
 > **Focused frame-rate/physics slice (2026-09-15):** automatic fire now consumes every elapsed

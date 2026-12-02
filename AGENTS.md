@@ -1,5 +1,7 @@
 # AGENTS.md — fast path for AI agents
 
+**What to work on next:** `ROADMAP.md` → "Stage 5 — Gameplay audit fixes". Read one `#### S5-NN` card by line range (`grep -n "^#### S5-" ROADMAP.md`).
+
 Read this file first. It is all you need to start most changes. **Don't open whole
 large files.** Use the outline and grep commands below, then read only the line
 ranges you need. Long-form background is in CONTRIBUTING.md and README.md. Read them
