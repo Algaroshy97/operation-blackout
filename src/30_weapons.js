@@ -277,7 +277,7 @@ function updateWeapons(dt) {
   }
   // Bloom recovers off the trigger, at the CURRENT stance's rate — using the
   // hipfire number while scoped would recover an ADS bloom far too fast.
-  const bp0 = CORE.bloomParams(w.spread, w.adsSpread, adsDown(), w ? w.type : '');
+  const bp0 = CORE.bloomParams(w.spread, w.adsSpread, adsDown(), CORE.weaponFeelKey(w));
   bloom = CORE.bloomDecay(bloom, dt, bp0.recover);
 
   // grenade input is handled in updateGrenades() to support hold-to-charge
@@ -431,7 +431,7 @@ const _rfEnemyHitsOut = [];
 
 function fireShot(preserveSchedule) {
   if (typeof LAN !== 'undefined' && LAN.metrics && LAN.role === 'host') LAN.hostShotAt = performance.now();
-  const s = curS(), w = curW();
+  const s = curS(), w = curW(), feelKey = CORE.weaponFeelKey(w);
   if (typeof player !== 'undefined') player.spawnProtectionT = 0;
   shotsFired++;
   s.ammo--;
@@ -441,7 +441,7 @@ function fireShot(preserveSchedule) {
   // recovers off the trigger. Previously hipfire spread was identical on shot 1 and
   // shot 30, so there was no reason to ever tap-fire and no cost to holding.
   const ads = adsDown();
-  const bp = CORE.bloomParams(w.spread, w.adsSpread, ads, w ? w.type : '');
+  const bp = CORE.bloomParams(w.spread, w.adsSpread, ads, feelKey);
   // STEADY AIM
   bp.perShot *= CORE.perkBloomMul(perks);
   bp.cap *= CORE.perkBloomMul(perks);
@@ -458,7 +458,7 @@ function fireShot(preserveSchedule) {
   const cone = pellets > 1 ? CORE.pelletConeSpread(w.pelletSpread, spreadNow, ads) : spreadNow;
   let anyHit = false, lastHit = null;
   for (let p = 0; p < pellets; p++) {
-    const r = traceRound(w, cone, pellets === 1);
+    const r = traceRound(w, cone, pellets === 1, feelKey);
     if (r.enemy) anyHit = true;
     lastHit = r.hit;
   }
@@ -467,21 +467,21 @@ function fireShot(preserveSchedule) {
   if (typeof noteModeShot === 'function') noteModeShot(w.name || w.id || w.type || 'Unknown', anyHit);
   const hit = lastHit;
   // shell casing eject
-  spawnCasing(camera.position, camera.quaternion, w ? w.type : '');
+  spawnCasing(camera.position, camera.quaternion, feelKey);
   if (w.cls === 'SG') {
     const pumpRun = runId;
     setTimeout(function () {
       if (runId === pumpRun && started && !paused && !player.dead) playSound('pump');
     }, CORE.SHOTGUN_PUMP_DELAY_MS);
   }
-  finishShot(s, w, hit);
+  finishShot(s, w, hit, feelKey);
 }
 
 // One round (or one pellet) from the camera: spread, optional magnetism, the
 // enemy/world raycasts with penetration, damage, impacts and the tracer. Returns
 // the hit (or null) and whether it was an enemy.
 const _roundOut = { hit: null, enemy: false };
-function traceRound(w, spreadNow, magnetize) {
+function traceRound(w, spreadNow, magnetize, feelKey) {
   // direction with random cone
   _shootDir.set(0, 0, -1).applyQuaternion(camera.quaternion);
   CORE.ballisticSpreadVector(_shootDir.x, _shootDir.y, _shootDir.z, spreadNow, Math.random(), Math.random(), Math.random(), _spreadOut);
@@ -527,19 +527,19 @@ function traceRound(w, spreadNow, magnetize) {
 
   if (hit && isEnemy) {
     const en = hit.object.userData.enemyRef;
-    const hsMul = CORE.weaponHeadshotMultiplier(w ? w.type : '', CFG.ai.headshotMul);
-    const dmg = CORE.playerBulletDamage(w.dmg, isHead, hsMul, hit.distance, w.range, penMul, w ? w.type : '');
+    const hsMul = CORE.weaponHeadshotMultiplier(feelKey, CFG.ai.headshotMul);
+    const dmg = CORE.playerBulletDamage(w.dmg, isHead, hsMul, hit.distance, w.range, penMul, feelKey);
     damageEnemy(en, dmg, hit.point, isHead, penMul < 1, w ? w.type : 'AR', player, w.name || w.id || w.type);
     if (worldHits.length && CORE.shouldSpawnPenetrationCoverVfx(penMul, worldHits[0].distance, hit.distance)) {
-      spawnImpact(worldHits[0].point, worldHits[0].face ? worldHits[0].face.normal : null, worldHits[0].object, null, w ? w.type : 'AR');
-      if (worldHits[0].face && worldHits[0].face.normal) spawnDecal(worldHits[0].point, worldHits[0].face.normal, worldHits[0].object, w ? w.type : 'AR');
+      spawnImpact(worldHits[0].point, worldHits[0].face ? worldHits[0].face.normal : null, worldHits[0].object, null, feelKey);
+      if (worldHits[0].face && worldHits[0].face.normal) spawnDecal(worldHits[0].point, worldHits[0].face.normal, worldHits[0].object, feelKey);
     }
   } else if (hit) {
-    spawnImpact(hit.point, hit.face ? hit.face.normal : null, hit.object, null, w ? w.type : 'AR');
+    spawnImpact(hit.point, hit.face ? hit.face.normal : null, hit.object, null, feelKey);
     // v41: persistent bullet hole
-    if (hit.face && hit.face.normal) spawnDecal(hit.point, hit.face.normal, hit.object, w.type);
+    if (hit.face && hit.face.normal) spawnDecal(hit.point, hit.face.normal, hit.object, feelKey);
   }
-  spawnTracer(_from, hit ? hit.point : _tracerMissEnd.copy(_from).addScaledVector(_shootDir, w.range), null, w ? w.type : 'AR');
+  spawnTracer(_from, hit ? hit.point : _tracerMissEnd.copy(_from).addScaledVector(_shootDir, w.range), null, feelKey);
   _roundOut.hit = hit;
   // Friendly geometry still occludes the ray, but is never an accuracy hit.
   _roundOut.enemy = isEnemy && !!hit.object.userData.enemyRef && !CORE.isFriendlyFire(player, hit.object.userData.enemyRef);
@@ -547,7 +547,7 @@ function traceRound(w, spreadNow, magnetize) {
 }
 
 // Everything that happens once per trigger pull, after the round(s) are traced.
-function finishShot(s, w, hit) {
+function finishShot(s, w, hit, feelKey) {
   if (typeof lanOnShot === 'function') lanOnShot(w);
   // sniper: brief unscope on shot (recoil re-chamber feel)
   if (w.type === 'SR') {
@@ -579,17 +579,17 @@ function finishShot(s, w, hit) {
   player.recoilP += _kickOut.pitchKick;
   player.recoilY += _kickOut.yawKick;
   const isSuppressed = !!(w && w.attachments && w.attachments.indexOf('suppressor') >= 0);
-  const kickImp = CORE.weaponShotKickImpulse(w ? w.type : '', isSuppressed);
+  const kickImp = CORE.weaponShotKickImpulse(feelKey, isSuppressed);
   shotKick = CORE.applyShotKick(shotKick, kickImp);
-  playSound(CORE.weaponClassFireSound(w ? w.cls : '', w ? w.type : '', isSuppressed));
-  const lowSnd = CORE.lowAmmoSound(s.ammo, w ? w.type : '');
+  playSound(CORE.weaponClassFireSound(feelKey, w.type, isSuppressed));
+  const lowSnd = CORE.lowAmmoSound(s.ammo, w.mag, feelKey);
   if (lowSnd) playSound(lowSnd);
-  const emptySnd = CORE.chamberEmptySound(s.ammo, w ? w.type : '');
+  const emptySnd = CORE.chamberEmptySound(s.ammo, feelKey);
   if (emptySnd) playSound(emptySnd);
-  triggerMuzzleFlash(w ? w.type : 'AR', isSuppressed);
-  flashMuzzleLight(w ? w.type : 'AR', isSuppressed);
+  triggerMuzzleFlash(feelKey, isSuppressed);
+  flashMuzzleLight(feelKey, isSuppressed);
   kickViewmodel(w, vmTune);
-  if (muzzleFlash) fxMuzzle(muzzleWorldPos(_muzzleW), _shootDir, w ? w.type : 'AR', isSuppressed);
+  if (muzzleFlash) fxMuzzle(muzzleWorldPos(_muzzleW), _shootDir, feelKey, isSuppressed);
   // a heavy round leaves a hanging vapour trail you can read back to the shooter
   if (w.type === 'SR') sniperTrail(_from, hit ? hit.point : _tracerMissEnd);
   updateHudAmmo();

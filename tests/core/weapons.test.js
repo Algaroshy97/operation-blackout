@@ -4,6 +4,28 @@
 // Run alone: node --test tests/core/weapons.test.js
 const { test, assert, path, CORE, kindsAt, box, settle, M4 } = require('./_shared');
 
+test('S5-02: weapon feel prefers class and falls back to type', () => {
+  for (const [name, type, cls] of [['M870', 'AR', 'SG'], ['M249', 'AR', 'LMG'], ['M1911', 'SMG', 'PST']]) {
+    assert.strictEqual(CORE.weaponFeelKey({ name, type, cls }), cls);
+  }
+  assert.strictEqual(CORE.weaponFeelKey({ type: 'AR', cls: '' }), 'AR');
+  assert.strictEqual(CORE.weaponFeelKey(null), '');
+});
+
+test('S5-02: the three feel profiles have their own tuning', () => {
+  const flash = key => CORE.muzzleFlashBaseScale(key, false, 0.5, 0.5).k;
+  assert.ok(flash('SG') > flash('BR'));
+  assert.ok(CORE.weaponShotKickImpulse('SG', false) > CORE.weaponShotKickImpulse('BR', false));
+  assert.deepStrictEqual(CORE.weaponFalloffParams('SG'), { kneeFrac: 0.35, minMul: 0.25 });
+  assert.strictEqual(CORE.weaponHeadshotMultiplier('PST'), 2);
+  for (const [cls, type] of [['SG', 'AR'], ['LMG', 'AR'], ['PST', 'SMG']]) {
+    assert.notDeepStrictEqual(CORE.muzzleFlashLightParams(cls, false), CORE.muzzleFlashLightParams(type, false));
+    assert.notDeepStrictEqual(CORE.muzzleVfxParams(cls, false), CORE.muzzleVfxParams(type, false));
+    assert.notDeepStrictEqual(CORE.bloomParams(0.02, 0.01, false, cls), CORE.bloomParams(0.02, 0.01, false, type));
+    assert.notStrictEqual(CORE.casingCaliberScale(cls), CORE.casingCaliberScale(type));
+  }
+});
+
 // ---------------------------------------------------------------- BUG-07
 test('BUG-07: damage falloff ramps smoothly instead of cliffing', () => {
   const range = 120;

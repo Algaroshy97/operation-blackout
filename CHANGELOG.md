@@ -4,6 +4,10 @@ Recent changes verified against the repository's commit history and diffs, newes
 first. This is not a complete release archive. Commit titles are historical labels,
 not proof of deployment status, device support or measured frame-rate improvements.
 
+## Gameplay — Per-class weapon feel (S5-02)
+
+- The M870, M249, and M1911 have distinct muzzle effects, kick, bloom, damage falloff, headshot bonuses, and casings. Low-ammo cues scale with magazine size without repeating on nearly every small-magazine shot. Recoil patterns and penetration are unchanged.
+
 ## Gameplay — Camera-relative spread (S5-01)
 
 - Hitscan spread now uses the aim direction's right and up axes, so turning or pitching the camera no longer changes the accuracy cone. Weapon spread values, pellet tuning, and bloom are unchanged.

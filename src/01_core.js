@@ -292,8 +292,13 @@ const CORE = (function () {
   const FALLOFF_SR_KNEE = 0.85;
   const FALLOFF_SR_MIN_MUL = 0.90;
 
+  function weaponFeelKey(w) { return w ? w.cls || w.type || '' : ''; }
+
   function weaponFalloffParams(weaponType) {
     const t = String(weaponType || '').toUpperCase();
+    if (t === 'SG') return { kneeFrac: 0.35, minMul: 0.25 };
+    if (t === 'LMG') return { kneeFrac: 0.68, minMul: 0.7 };
+    if (t === 'PST') return { kneeFrac: 0.42, minMul: 0.48 };
     if (t === 'SMG') return { kneeFrac: FALLOFF_SMG_KNEE, minMul: FALLOFF_SMG_MIN_MUL };
     if (t === 'AR') return { kneeFrac: FALLOFF_AR_KNEE, minMul: FALLOFF_AR_MIN_MUL };
     if (t === 'BR') return { kneeFrac: FALLOFF_BR_KNEE, minMul: FALLOFF_BR_MIN_MUL };
@@ -2570,12 +2575,18 @@ const CORE = (function () {
   const BLOOM_PER_SHOT_SR = 1.60;
   function weaponBloomPerShotMultiplier(weaponType) {
     const t = String(weaponType || '').toUpperCase();
+    if (t === 'SG') return 1.45;
+    if (t === 'LMG') return 1.1;
+    if (t === 'PST') return 0.85;
     if (t === 'SMG') return BLOOM_PER_SHOT_SMG;
     if (t === 'BR') return BLOOM_PER_SHOT_BR;
     if (t === 'SR') return BLOOM_PER_SHOT_SR;
     return BLOOM_PER_SHOT_AR;
   }
   function weaponBloomRecoveryMultiplier(weaponType) {
+    if (weaponType === 'SG') return 1.15;
+    if (weaponType === 'LMG') return 0.9;
+    if (weaponType === 'PST') return 1.3;
     if (weaponType === 'SMG') return BLOOM_RECOVER_SMG;
     if (weaponType === 'AR') return BLOOM_RECOVER_AR;
     if (weaponType === 'BR') return BLOOM_RECOVER_BR;
@@ -6855,6 +6866,9 @@ const CORE = (function () {
   // ---- Ballistic bullet hole decals, viewmodel muzzle flash dynamics, and tracer kinematics (v103) ----
   const DECAL_MAX = 48, DECAL_LIFETIME = 25, DECAL_FADE_DURATION = 3.5, DECAL_BASE_RADIUS = 0.075, DECAL_STANDOFF = 0.012, MUZZLE_FLASH_SUPPRESSED_SCALE = 0.22, TRACER_LIFETIME = 0.065;
   function decalCaliberScale(weaponType) {
+    if (weaponType === 'SG') return 0.62;
+    if (weaponType === 'LMG') return 1.05;
+    if (weaponType === 'PST') return 0.74;
     return weaponType === 'SMG' ? 0.72 : (weaponType === 'BR' ? 1.25 : (weaponType === 'SR' ? 1.5 : 1.0));
   }
   function decalSurfaceMultiplier(surface) {
@@ -6885,7 +6899,8 @@ const CORE = (function () {
   function muzzleFlashBaseScale(weaponType, isSuppressed, randK, randZ, out) {
     const rk = _isNum(randK) ? randK : 0.5, rz = _isNum(randZ) ? randZ : 0.5, res = out || { k: 1, z: 1 };
     if (isSuppressed) { res.k = MUZZLE_FLASH_SUPPRESSED_SCALE * (0.8 + rk * 0.4); res.z = MUZZLE_FLASH_SUPPRESSED_SCALE * (0.8 + rz * 0.4); return res; }
-    const wt = weaponType === 'SMG' ? [0.65, 0.25, 0.60, 0.30] : (weaponType === 'BR' ? [1.15, 0.45, 1.10, 0.50] : (weaponType === 'SR' ? [1.50, 0.50, 1.40, 0.60] : [0.85, 0.35, 0.80, 0.40]));
+    const profile = weaponType === 'SG' ? [1.58, 0.34, 1.5, 0.45] : weaponType === 'LMG' ? [1.02, 0.36, 0.97, 0.4] : weaponType === 'PST' ? [0.76, 0.25, 0.72, 0.3] : null;
+    const wt = profile || (weaponType === 'SMG' ? [0.65, 0.25, 0.60, 0.30] : (weaponType === 'BR' ? [1.15, 0.45, 1.10, 0.50] : (weaponType === 'SR' ? [1.50, 0.50, 1.40, 0.60] : [0.85, 0.35, 0.80, 0.40])));
     res.k = wt[0] + rk * wt[1]; res.z = wt[2] + rz * wt[3]; return res;
   }
 
@@ -7261,7 +7276,14 @@ const CORE = (function () {
     return weaponType === 'SR' ? LOW_AMMO_THRESHOLD_SR : (weaponType === 'SMG' ? LOW_AMMO_THRESHOLD_SMG : (weaponType === 'BR' ? LOW_AMMO_THRESHOLD_BR : LOW_AMMO_THRESHOLD_AR));
   }
   function isLowAmmo(ammo, weaponType) { return _isPos(ammo) && ammo <= lowAmmoThreshold(weaponType); }
-  function lowAmmoSound(ammo, weaponType) { return isLowAmmo(ammo, weaponType) ? 'low_ammo' : null; }
+  function lowAmmoSound(ammo, mag, feelKey) {
+    if (!_isPos(ammo) || !_isPos(mag)) return null;
+    const threshold = Math.ceil(mag * AMMO_LOW_RATIO);
+    // One warning at the threshold for the tube; cap repeated warnings for mags.
+    if (feelKey === 'SG') return ammo === threshold ? 'low_ammo' : null;
+    const cap = feelKey === 'PST' ? 2 : lowAmmoThreshold(feelKey);
+    return ammo <= Math.min(threshold, cap) ? 'low_ammo' : null;
+  }
   function reloadBoltSound(weaponType) { return weaponType === 'SR' ? 'sniper_bolt' : 'reload_bolt'; }
   function isEmptyReload(ammo) { return _isNum(ammo) && ammo <= 0; }
 
@@ -7365,6 +7387,9 @@ const CORE = (function () {
   }
   function weaponHeadshotMultiplier(weaponType, defaultMul) {
     const t = String(weaponType || '').toUpperCase();
+    if (t === 'SG') return 1.35;
+    if (t === 'LMG') return 1.7;
+    if (t === 'PST') return 2;
     return t === 'SR' ? HEADSHOT_MUL_SR : (t === 'BR' ? HEADSHOT_MUL_BR : (t === 'AR' ? HEADSHOT_MUL_AR : (t === 'SMG' ? HEADSHOT_MUL_SMG : (_isPos(defaultMul) ? defaultMul : 1.8))));
   }
   function enemyDistanceAccuracy(baseAcc, dist, nominalDist, maxDist, minFactor) {
@@ -7637,6 +7662,9 @@ const CORE = (function () {
   const MUZZLE_LIGHT_DIST_STANDARD = 9.0, MUZZLE_LIGHT_DIST_SUPPRESSED = 4.0, MUZZLE_LIGHT_DIST_HEAVY = 12.0, MUZZLE_LIGHT_DIST_SMG = 7.5;
   function muzzleFlashLightParams(weaponType, isSuppressed) {
     if (isSuppressed) return { color: MUZZLE_LIGHT_COLOR_SUPPRESSED, distance: MUZZLE_LIGHT_DIST_SUPPRESSED, intensityMul: 0.3 };
+    if (weaponType === 'SG') return { color: MUZZLE_LIGHT_COLOR_STANDARD, distance: 11, intensityMul: 1.6 };
+    if (weaponType === 'LMG') return { color: MUZZLE_LIGHT_COLOR_STANDARD, distance: 10, intensityMul: 1.15 };
+    if (weaponType === 'PST') return { color: MUZZLE_LIGHT_COLOR_STANDARD, distance: 8, intensityMul: 0.9 };
     const d = weaponType === 'SR' ? MUZZLE_LIGHT_DIST_HEAVY : (weaponType === 'BR' ? 10.5 : (weaponType === 'SMG' ? MUZZLE_LIGHT_DIST_SMG : MUZZLE_LIGHT_DIST_STANDARD));
     const m = weaponType === 'SR' ? 1.45 : (weaponType === 'BR' ? 1.25 : (weaponType === 'SMG' ? 0.8 : 1.0));
     return { color: MUZZLE_LIGHT_COLOR_STANDARD, distance: d, intensityMul: m };
@@ -7644,6 +7672,9 @@ const CORE = (function () {
   function muzzleVfxParams(weaponType, isSuppressed) {
     if (isSuppressed) return { smokeCount: 1, sparkCount: 0, smokeScale: 0.4 };
     const wt = weaponType;
+    if (wt === 'SG') return { smokeCount: 6, sparkCount: 8, smokeScale: 1.1 };
+    if (wt === 'LMG') return { smokeCount: 4, sparkCount: 5, smokeScale: 0.85 };
+    if (wt === 'PST') return { smokeCount: 2, sparkCount: 4, smokeScale: 0.65 };
     return { smokeCount: wt === 'SR' ? 5 : (wt === 'BR' ? 4 : (wt === 'SMG' ? 2 : 3)), sparkCount: wt === 'SR' ? 7 : (wt === 'BR' ? 5 : (wt === 'SMG' ? 3 : 4)), smokeScale: wt === 'SR' ? 1.0 : (wt === 'BR' ? 0.9 : (wt === 'SMG' ? 0.6 : 0.75)) };
   }
 
@@ -7788,7 +7819,8 @@ const CORE = (function () {
   const WEAPON_SHOT_KICK_SMG = 0.35, WEAPON_SHOT_KICK_AR = 0.50, WEAPON_SHOT_KICK_BR = 0.70, WEAPON_SHOT_KICK_SR = 1.10;
   const SUPPRESSOR_KICK_MUL = 0.85;
   function weaponShotKickImpulse(weaponType, isSuppressed) {
-    const base = weaponType === 'SMG' ? WEAPON_SHOT_KICK_SMG : (weaponType === 'BR' ? WEAPON_SHOT_KICK_BR : (weaponType === 'SR' ? WEAPON_SHOT_KICK_SR : WEAPON_SHOT_KICK_AR));
+    const feelKick = weaponType === 'SG' ? 1 : weaponType === 'LMG' ? 0.6 : weaponType === 'PST' ? 0.45 : 0;
+    const base = feelKick || (weaponType === 'SMG' ? WEAPON_SHOT_KICK_SMG : (weaponType === 'BR' ? WEAPON_SHOT_KICK_BR : (weaponType === 'SR' ? WEAPON_SHOT_KICK_SR : WEAPON_SHOT_KICK_AR)));
     return isSuppressed ? base * SUPPRESSOR_KICK_MUL : base;
   }
 
@@ -7849,9 +7881,15 @@ const CORE = (function () {
   const CASING_EJECT_IMPULSE_SMG = 1.15, CASING_EJECT_IMPULSE_AR = 1.0, CASING_EJECT_IMPULSE_BR = 0.90, CASING_EJECT_IMPULSE_SR = 0.75;
   const SLIDE_DUST_COLOR0 = 0x8a8076, SLIDE_DUST_COLOR1 = 0x5a544e;
   function casingCaliberScale(weaponType) {
+    if (weaponType === 'SG') return 1.38;
+    if (weaponType === 'LMG') return 1.08;
+    if (weaponType === 'PST') return 0.68;
     return weaponType === 'SMG' ? CASING_CALIBER_SCALE_SMG : (weaponType === 'BR' ? CASING_CALIBER_SCALE_BR : (weaponType === 'SR' ? CASING_CALIBER_SCALE_SR : CASING_CALIBER_SCALE_AR));
   }
   function casingEjectImpulse(weaponType) {
+    if (weaponType === 'SG') return 0.8;
+    if (weaponType === 'LMG') return 0.96;
+    if (weaponType === 'PST') return 1.2;
     return weaponType === 'SMG' ? CASING_EJECT_IMPULSE_SMG : (weaponType === 'BR' ? CASING_EJECT_IMPULSE_BR : (weaponType === 'SR' ? CASING_EJECT_IMPULSE_SR : CASING_EJECT_IMPULSE_AR));
   }
   function slideDustVfxParams(actionType, speed, mapId, onIce) {
@@ -7874,11 +7912,17 @@ const CORE = (function () {
   const TRACER_CALIBER_SCALE_SMG = 0.80, TRACER_CALIBER_SCALE_AR = 1.00, TRACER_CALIBER_SCALE_BR = 1.30, TRACER_CALIBER_SCALE_SR = 1.75;
   function tracerCaliberScale(weaponType) {
     const t = String(weaponType || '').toUpperCase();
+    if (t === 'SG') return 0.65;
+    if (t === 'LMG') return 1.08;
+    if (t === 'PST') return 0.78;
     return t === 'SMG' ? TRACER_CALIBER_SCALE_SMG : (t === 'BR' ? TRACER_CALIBER_SCALE_BR : (t === 'SR' ? TRACER_CALIBER_SCALE_SR : TRACER_CALIBER_SCALE_AR));
   }
   const IMPACT_FLASH_SCALE_SMG = 0.75, IMPACT_FLASH_SCALE_AR = 1.00, IMPACT_FLASH_SCALE_BR = 1.25, IMPACT_FLASH_SCALE_SR = 1.60;
   function impactFlashCaliberScale(weaponType) {
     const t = String(weaponType || '').toUpperCase();
+    if (t === 'SG') return 0.7;
+    if (t === 'LMG') return 1.12;
+    if (t === 'PST') return 0.8;
     return t === 'SMG' ? IMPACT_FLASH_SCALE_SMG : (t === 'BR' ? IMPACT_FLASH_SCALE_BR : (t === 'SR' ? IMPACT_FLASH_SCALE_SR : IMPACT_FLASH_SCALE_AR));
   }
 
@@ -8827,7 +8871,7 @@ const CORE = (function () {
     updateProgress, isClosingDistance,
     RECOIL_PATTERNS, RECOIL_JITTER, RECOIL_RESET, recoilPatternFor, recoilAt,
     recoilShotIndex, absorbRecoil, BLOOM_PER_SHOT, BLOOM_CAP_HIP, BLOOM_CAP_ADS,
-    BLOOM_RECOVER, bloomParams, bloomAfterShot, bloomDecay, effectiveSpread,
+    weaponFeelKey, BLOOM_RECOVER, bloomParams, bloomAfterShot, bloomDecay, effectiveSpread,
     PENETRATION_COST, MAX_PENETRATIONS, penetrationCost, penetrationPower,
     penetrate, penetrationDamageMul, meleeTarget, MELEE_REACH, MELEE_CONE,
     MELEE_DAMAGE, MELEE_COOLDOWN, MELEE_CONTACT_PROGRESS, mantleTarget, CREDITS, creditsForDamage,
