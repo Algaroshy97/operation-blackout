@@ -4,6 +4,10 @@ Recent changes verified against the repository's commit history and diffs, newes
 first. This is not a complete release archive. Commit titles are historical labels,
 not proof of deployment status, device support or measured frame-rate improvements.
 
+## Gameplay — Early-wave and rifle balance (S5-03)
+
+- The M4 still takes four body shots to drop a standard runner through wave 3. The fast-cycle MK18 aims and strafes faster and competes up close, but the M4 wins at 40 m. The SCAR-H fires more slowly and deals less damage per shot.
+
 ## Developer workflow — roadmap cards and capped outlines
 
 - No gameplay change. `python3 scripts/dev.py card S5-NN` prints exactly one ROADMAP.md card (~2 KB instead of reading 25 KB ranges); an unknown ID exits non-zero and lists the valid IDs.

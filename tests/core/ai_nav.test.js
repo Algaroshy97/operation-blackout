@@ -594,9 +594,9 @@ test('enemyBaseHealth and enemyMaxHealth scale archetype, wave progression, diff
   assert.strictEqual(CORE.enemyMaxHealth(0, 100, 1, 15, 1.0, 1.0, false), 100);
   assert.strictEqual(CORE.enemyMaxHealth(2, 100, 1, 15, 1.0, 1.0, false), 320);
 
-  // Wave 5 scaling: waveHpMultiplier(5) = 1 + 0.06 * 4 = 1.24 -> 100 * 1.24 = 124
+  // Wave 5 scaling: two 2% steps and two 3.5% steps give 111 HP.
   const w5Runner = CORE.enemyMaxHealth(0, 100, 5, 15, 1.0, 1.0, false);
-  assert.strictEqual(w5Runner, 124);
+  assert.strictEqual(w5Runner, 111);
 
   // Veteran difficulty (1.25x HP multiplier)
   const vetTank = CORE.enemyMaxHealth(2, 100, 1, 15, 1.25, 1.0, false);

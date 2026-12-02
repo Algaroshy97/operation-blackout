@@ -13,11 +13,20 @@ test('rifleman movement keeps elite, special-wave, and status multipliers in ran
 
 
 // ---------------------------------------------------------------- wave scaling
+test('S5-03: runner HP eases into the early waves without dropping later', () => {
+  const runnerHp = wave => CORE.enemyMaxHealth(0, 100, wave, 15, 1, 1, false);
+  for (const wave of [1, 2, 3]) assert.ok(runnerHp(wave) <= 104, `wave ${wave}: ${runnerHp(wave)} HP`);
+  for (let wave = 2; wave <= 30; wave++) assert.ok(runnerHp(wave) >= runnerHp(wave - 1), `wave ${wave}`);
+});
+
 test('wave scaling matches the shipped curve', () => {
   assert.strictEqual(CORE.waveEnemyCount(1, 5, 2.5), 5);
   assert.strictEqual(CORE.waveEnemyCount(15, 5, 2.5), 40);
   assert.ok(Math.abs(CORE.waveHpMultiplier(1) - 1) < 1e-9);
-  assert.ok(Math.abs(CORE.waveHpMultiplier(15) - 1.84) < 1e-9);
+  assert.ok(Math.abs(CORE.waveHpMultiplier(15) - 1.71) < 1e-9);
+  assert.ok(Math.abs(CORE.waveHpMultiplier(6) - CORE.waveHpMultiplier(5) - 0.06) < 1e-9);
+  assert.strictEqual(CORE.waveHpMultiplier(3, 0.125), 1.25);
+  assert.strictEqual(CORE.waveHpMultiplier(15, undefined, 1.5), 1.5);
   assert.strictEqual(CORE.waveHpMultiplier(100), 2.2);             // capped
   assert.ok(Math.abs(CORE.waveRangedAccuracy(1, 0.5, 0.035, 0.75) - 0.535) < 1e-9);
   assert.strictEqual(CORE.waveRangedAccuracy(50, 0.5, 0.035, 0.75), 0.75);

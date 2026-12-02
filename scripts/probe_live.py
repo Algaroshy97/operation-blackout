@@ -3916,7 +3916,7 @@ def run_gameplay(args, checks, console_errors):
                 return false;
             }
 
-            const falloffConstsOk = CORE.FALLOFF_SMG_KNEE === 0.38 &&
+            const falloffConstsOk = CORE.FALLOFF_SMG_KNEE === 0.45 &&
                                     CORE.FALLOFF_SMG_MIN_MUL === 0.45 &&
                                     CORE.FALLOFF_AR_KNEE === 0.58 &&
                                     CORE.FALLOFF_AR_MIN_MUL === 0.65 &&
@@ -3940,14 +3940,17 @@ def run_gameplay(args, checks, console_errors):
             const arP = CORE.weaponFalloffParams('AR');
             const brP = CORE.weaponFalloffParams('BR');
             const srP = CORE.weaponFalloffParams('SR');
-            const paramsOk = smgP.kneeFrac === 0.38 && smgP.minMul === 0.45 &&
+            const paramsOk = smgP.kneeFrac === 0.45 && smgP.minMul === 0.45 &&
                              arP.kneeFrac === 0.58 && arP.minMul === 0.65 &&
                              brP.kneeFrac === 0.72 && brP.minMul === 0.78 &&
                              srP.kneeFrac === 0.85 && srP.minMul === 0.90;
 
-            const smgClose = CORE.weaponDistanceFalloff('SMG', 10, 80);
-            const smgFar = CORE.weaponDistanceFalloff('SMG', 80, 80);
-            const falloffOk = smgClose === 1.0 && Math.abs(smgFar - 0.45) < 1e-4;
+            const mk18 = CFG.weapons[1];
+            const smgKey = CORE.weaponFeelKey(mk18);
+            const smgClose = CORE.weaponDistanceFalloff(smgKey, 10, mk18.range);
+            const smgMid = CORE.weaponDistanceFalloff(smgKey, 40, mk18.range);
+            const smgFar = CORE.weaponDistanceFalloff(smgKey, mk18.range, mk18.range);
+            const falloffOk = smgClose === 1.0 && smgMid < 1.0 && Math.abs(smgFar - 0.45) < 1e-4;
 
             const bsHit = CORE.isMeleeBackstab(0, 1, 0, 0, -1, 0, 0);
             const frontHit = CORE.isMeleeBackstab(0, -1, 0, 0, 1, 0, 0);

@@ -145,7 +145,8 @@ before merge (rule 6).
   (shotgun firing) to the PR.
 
 #### S5-03 TTK and early-wave balance pass
-- [ ] Status: open
+- [x] Status: implemented in PR #35
+- **Decision:** fast-cycle MK18 (22 damage, 1,000 RPM) with a clear 40 m tradeoff.
 - **Goal (user's direction):** arcade-fast pace, tuned fair.
   - Nerf the SCAR-H.
   - Give the MK18 a close-range niche.
