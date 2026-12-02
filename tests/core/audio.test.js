@@ -1171,3 +1171,44 @@ test('milestone 3: Snowy Compound ice patches, longer slide physics, and surface
   assert.strictEqual(CORE.surfaceImpactSound('snow'), 'impact_snow', 'snow surface bullet impact must route to impact_snow');
   assert.strictEqual(CORE.surfaceImpactSound('ice'), 'impact_ice', 'ice surface bullet impact must route to impact_ice');
 });
+
+// S5-05: every literal playSound/playSound3D call uses a valid SOUND_RECIPES key
+test('S5-05: all literal playSound and playSound3D calls reference valid SOUND_RECIPES keys', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const srcDir = path.resolve(__dirname, '../../src');
+
+  // Parse SOUND_RECIPES from 50_vfx_audio.js
+  const audioSrc = fs.readFileSync(path.join(srcDir, '50_vfx_audio.js'), 'utf8');
+  const recipeMatch = audioSrc.match(/const SOUND_RECIPES = \{([\s\S]*?)\n\};/);
+  assert.ok(recipeMatch, 'SOUND_RECIPES object not found in 50_vfx_audio.js');
+  const recipeKeys = new Set();
+  const keyRegex = /^\s*(\w+):/gm;
+  let m;
+  while ((m = keyRegex.exec(recipeMatch[1])) !== null) {
+    recipeKeys.add(m[1]);
+  }
+  assert.ok(recipeKeys.size > 50, `expected many recipes, got ${recipeKeys.size}`);
+
+  // Scan all src/*.js except 05_* and 06_*
+  const files = fs.readdirSync(srcDir)
+    .filter(f => f.endsWith('.js') && !f.startsWith('05_') && !f.startsWith('06_'));
+
+  const callRegex = /playSound(?:3D)?\s*\(\s*['"`](\w+)['"`]/g;
+  const missing = [];
+
+  for (const file of files) {
+    const content = fs.readFileSync(path.join(srcDir, file), 'utf8');
+    let match;
+    while ((match = callRegex.exec(content)) !== null) {
+      const soundName = match[1];
+      if (!recipeKeys.has(soundName)) {
+        missing.push(`${file}: playSound('${soundName}')`);
+      }
+    }
+  }
+
+  if (missing.length > 0) {
+    assert.fail('Missing SOUND_RECIPES entries:\n' + missing.join('\n'));
+  }
+});

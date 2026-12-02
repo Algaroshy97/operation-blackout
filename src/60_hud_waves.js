@@ -1077,7 +1077,7 @@ function updateObjective(dt) {
       if (nearObjectiveFloor && d <= CORE.RETRIEVE_PICKUP_RADIUS) {
         objective.intel.pickedUp = true;
         showCenterMsg('INTEL RECOVERED — DELIVER TO BASE');
-        playSound('ammo_pickup');
+        playSound('pickup_ammo');
         if (objMeshes.length > 0) {
           if (objMeshes[0]) scene.remove(objMeshes[0]);
           objMeshes.length = 0;
@@ -1127,7 +1127,7 @@ function updateObjective(dt) {
         s.planted = true;
         plantedCount++;
         showCenterMsg('CHARGE PLANTED — MORTAR DESTROYED');
-        playSound('grenade_bounce');
+        playSound('objective_complete');
         if (objMeshes[i]) {
           scene.remove(objMeshes[i]);
           objMeshes[i] = null;
