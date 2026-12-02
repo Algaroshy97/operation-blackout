@@ -2,7 +2,7 @@
 # One entrypoint for the whole loop. Replaces "remember the right sequence".
 #
 #   scripts/gate.sh fast          ~10 s   build + every JS/Python test (= CI fast lane), quiet
-#   scripts/gate.sh full          ~16 min request full browser acceptance for HEAD and wait
+#   scripts/gate.sh full          ~14 min request full browser acceptance for HEAD and wait
 #   scripts/gate.sh ci            ~2 s   assert a CI run exists for HEAD and is green
 #   scripts/gate.sh merge [PR]    gate    refuse to merge unless a GREEN full run exists for the exact head
 #   scripts/gate.sh publish [PR|-]  gate  merge, publish, and verify the public bytes
@@ -75,7 +75,7 @@ full() {
     sleep 5
   done
   [ -n "$id" ] || die "no full run appeared for ${sha:0:8} after 2 minutes"
-  say "watching run $id (~16 min, 6 shards in parallel)"
+  say "watching run $id (~14 min, 7 shards in parallel)"
   gh run watch "$id" --exit-status
   say "full acceptance green for ${sha:0:8}"
 }
@@ -106,7 +106,7 @@ merge() {
       --jq "[.workflow_runs[] | select(.head_sha==\"$head\") | select(.event==\"pull_request\")] | sort_by(.created_at) | last | .id // empty")
     [ -n "$rid" ] || die "no full acceptance run for ${head:0:8} — run: scripts/gate.sh full $pr"
     gh api "repos/$REPO/actions/runs/$rid/jobs?per_page=100" \
-      --jq '[.jobs[] | select(.name|startswith("Browser /")) | .conclusion] | if length < 6 then "missing" else (unique|join(",")) end' \
+      --jq '[.jobs[] | select(.name|startswith("Browser /")) | .conclusion] | if length < 7 then "missing" else (unique|join(",")) end' \
       | grep -qx success || die "full browser acceptance is not green for ${head:0:8} — run: scripts/gate.sh full $pr"
   fi
   say "merging PR #$pr at ${head:0:8}"
