@@ -185,7 +185,7 @@ before merge (rule 6).
   **Probe:** no.
 
 #### S5-04 Phone-landscape HUD stacking
-- [ ] Status: open
+- [x] Status: implemented in PR #37
 - **Goal:** on short landscape screens, nothing in the top HUD overlaps.
 - **Evidence:**
   - At 915×412 with touch, the SCORE, CREDITS and UAV badge print over one

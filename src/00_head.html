@@ -424,6 +424,22 @@
   body.touch .fullscreen-btn{display:inline-block;margin-top:4px}
   body.touch #minimap{width:100px;height:100px}
   body.touch #ammo-mag{font-size:30px}
+  @media (max-height:480px) and (orientation:landscape){
+    body.touch #score-hud,body.touch #credit-hud,body.touch #streak-hud{right:calc(16px + var(--sa-r))}
+    body.touch.touch-layout-left :is(#score-hud,#credit-hud,#streak-hud){right:auto;left:calc(16px + var(--sa-l));text-align:left}
+    body.touch.touch-layout-left #minimap:not(.targeting){left:auto}
+    body.touch :is(#score-hud,#credit-hud) .lbl{font-size:10px;line-height:17px}
+    body.touch :is(#score-hud,#credit-hud) .val{font-size:20px;line-height:23px}
+    body.touch #score-hud{top:calc(76px + var(--sa-t))}
+    body.touch #credit-hud{top:calc(122px + var(--sa-t))}
+    body.touch #streak-hud{top:calc(168px + var(--sa-t))}
+    /* The mode HUD hides the wave readout on entry to every non-Survival mode. */
+    body.touch:has(#wave-hud[hidden]) #credit-hud{display:none}
+    body.touch:has(#wave-hud[hidden]) #streak-hud{top:calc(122px + var(--sa-t))}
+    body.touch #wave-hud{top:calc(20px + var(--sa-t))}
+    body.touch #compass{top:calc(100px + var(--sa-t))}
+    body.touch #wave-banner{top:max(34%,124px + var(--sa-t));transform:translateX(-50%)}
+  }
   #gun-select{overflow-y:auto;box-sizing:border-box;justify-content:flex-start;padding:24px 12px;max-height:100%;}
   #map-row{flex-wrap:wrap;justify-content:center;max-width:100%}
   #weather-select{min-height:44px;max-width:100%;font-size:16px}

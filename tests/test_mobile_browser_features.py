@@ -7,6 +7,7 @@ import json
 import socketserver
 import threading
 import unittest
+from itertools import combinations
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -68,6 +69,79 @@ class MobileBrowserFeatureTests(unittest.TestCase):
         context = self.browser.new_context(**kwargs)
         self.addCleanup(context.close)
         return context
+
+    def assert_top_hud_has_no_overlap(self, page, selectors, width, height):
+        boxes = page.evaluate("""ids => Object.fromEntries(ids.map(id => {
+            const el = document.querySelector(id);
+            if (!el.checkVisibility({opacityProperty: true, visibilityProperty: true})) {
+                return [id, null];
+            }
+            return [id, el.getBoundingClientRect().toJSON()];
+        }))""", selectors)
+        for selector, box in boxes.items():
+            self.assertIsNotNone(box, f"Expected visible: {selector}")
+            self.assertGreater(box["width"] * box["height"], 0, selector)
+            self.assertGreaterEqual(box["left"], 0, selector)
+            self.assertGreaterEqual(box["top"], 0, selector)
+            self.assertLessEqual(box["right"], width, selector)
+            self.assertLessEqual(box["bottom"], height, selector)
+        overlaps = [(a, b) for (a, x), (b, y) in combinations(boxes.items(), 2)
+                    if min(x["right"], y["right"]) > max(x["left"], y["left"])
+                    and min(x["bottom"], y["bottom"]) > max(x["top"], y["top"])]
+        self.assertEqual(overlaps, [])
+        return boxes
+
+    def test_top_hud_survival_countdown_has_no_overlap(self) -> None:
+        side_stack = ["#tbtn-pause", "#score-hud", "#credit-hud", "#streak-hud"]
+        selectors = side_stack[1:] + ["#wave-hud", "#compass", "#wave-banner", "#minimap"]
+        for width, height, touch in [(915, 412, True), (1280, 720, False), (1920, 1080, False)]:
+            with self.subTest(viewport=(width, height), touch=touch), self.browser.new_context(
+                viewport={"width": width, "height": height},
+                screen={"width": width, "height": height},
+                is_mobile=touch, has_touch=touch,
+            ) as context:
+                page = context.new_page()
+                page.goto(STANDALONE_HTML.as_uri(), wait_until="load")
+                # Geometry is independent of render quality; avoid burning GPU time in CI.
+                page.evaluate("setSetting('quality', 'low'); setSetting('fpsCap', '30')")
+                deploy_game(page)
+                page.wait_for_function(
+                    "getComputedStyle(document.querySelector('#wave-banner')).opacity === '1'"
+                )
+                self.assertEqual(page.locator("#wb-big").inner_text(), "GET READY")
+                self.assertIn("UAV", page.locator("#streak-hud").inner_text())
+                self.assertEqual(page.evaluate("[innerWidth, innerHeight]"), [width, height])
+                active = selectors + ([side_stack[0]] if touch else [])
+                for layout in (["default", "left-handed", "large buttons"] if touch else ["desktop"]):
+                    with self.subTest(layout=layout):
+                        if touch and layout != "default":
+                            page.evaluate("value => setSetting('touchLayout', value)", layout)
+                        boxes = self.assert_top_hud_has_no_overlap(page, active, width, height)
+                        if touch:
+                            for upper, lower in zip(side_stack, side_stack[1:]):
+                                self.assertGreaterEqual(boxes[lower]["top"] - boxes[upper]["bottom"], 4,
+                                                        f"{upper} -> {lower}")
+                            for selector in side_stack:
+                                self.assertEqual(boxes[selector]["left"] < width / 2, layout == "left-handed", selector)
+                            self.assertGreaterEqual(boxes["#wave-banner"]["top"], boxes["#compass"]["bottom"] + 4)
+                        else:
+                            self.assertEqual([boxes[s]["top"] for s in selectors[:5]], [20, 78, 134, 20, 100])
+                            banner = boxes["#wave-banner"]
+                            self.assertAlmostEqual((banner["top"] + banner["bottom"]) / 2, height * .26, delta=1)
+                if touch:
+                    page.evaluate("startWave(1)")
+                    page.wait_for_function("""waveNum === 1 &&
+                        getComputedStyle(document.querySelector('#wave-banner')).opacity === '0'""")
+                    self.assert_top_hud_has_no_overlap(
+                        page, [selector for selector in active if selector != "#wave-banner"], width, height,
+                    )
+                    page.evaluate("setActiveMode('tdm')")
+                    self.assertTrue(page.locator("#match-hud").is_visible())
+                    self.assertFalse(page.locator("#wave-hud").is_visible())
+                    self.assertFalse(page.locator("#credit-hud").is_visible())
+                    page.evaluate("setActiveMode('survival')")
+                    self.assertTrue(page.locator("#wave-hud").is_visible())
+                    self.assertTrue(page.locator("#credit-hud").is_visible())
 
     def test_01_standalone_file_url_offline_and_desktop_input(self) -> None:
         context = self.new_context(viewport={"width": 960, "height": 540}, has_touch=False)
