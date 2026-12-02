@@ -1,6 +1,6 @@
 # AGENTS.md — fast path for AI agents
 
-**What to work on next:** `ROADMAP.md` → "Stage 5 — Gameplay audit fixes". Read one `#### S5-NN` card by line range (`grep -n "^#### S5-" ROADMAP.md`).
+**What to work on next:** `ROADMAP.md` → "Stage 5 — Gameplay audit fixes". Print one card with `python3 scripts/dev.py card S5-NN` (~2 KB) instead of reading ROADMAP ranges.
 
 Read this file first. It is all you need to start most changes. **Don't open whole
 large files.** Use the outline and grep commands below, then read only the line
@@ -15,7 +15,8 @@ only for release or publishing work.
 | Show the plan without running it | `python3 scripts/dev.py test --list` | <1 s | |
 | Run the ship gate (build + `test_core.js` + release suite) | `python3 scripts/dev.py gate` | ~8 s | 4 lines |
 | Run the full fast lane (every JS + fast Python suite, same as CI) | `python3 scripts/dev.py gate --full` (or `scripts/gate.sh fast`) | ~15 s | 4 lines |
-| Outline a file: sections, functions and line numbers | `python3 scripts/dev.py map src/30_weapons.js` | <1 s | ~1–7 KB |
+| Outline a file: sections, functions and line numbers | `python3 scripts/dev.py map src/30_weapons.js` | <1 s | ≤6 KB (`--verbose`: uncapped) |
+| Print one Stage 5 card from ROADMAP.md | `python3 scripts/dev.py card S5-02` | <1 s | ~1–3 KB |
 | Search code (skips data blobs, cuts long lines, caps hits) | `python3 scripts/dev.py grep 'fireShot\('` | <1 s | ≤60 lines |
 
 The literal ship-gate commands still work and are unchanged:
@@ -31,7 +32,7 @@ failing test.
 | `src/05_assets.js`, `src/06_menu_assets.js` | 40k + 30k, base64 data on single lines | `dev.py map` lists the constant names |
 | `src/00_head.html` line 279 | 22k, one inline data line | `dev.py map src/00_head.html` (CSS/DOM outline) |
 | `vendor/*.js` | 280k | never edit, it's third-party code |
-| `src/01_core.js` (whole) | 114k | `dev.py map src/01_core.js` (~6k), then read a range |
+| `src/01_core.js` (whole) | 114k | `dev.py map src/01_core.js` (section headings, ≤6 KB), then read a range |
 | `scripts/probe_live.py` (whole) | 100k | `dev.py map scripts/probe_live.py` |
 | `tests/test_modes_and_teams.js` (whole) | 83k | `dev.py map` / `dev.py grep` |
 | `CHANGELOG.md`, `AUDIT_AND_ROADMAP.md`, `ROADMAP.md`, `COD_ROADMAP.md` | 31k / 20k / 9k / 5k | `head -30 CHANGELOG.md`, `dev.py map FILE.md` |

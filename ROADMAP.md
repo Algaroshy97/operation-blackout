@@ -12,7 +12,8 @@ card has a stable heading (`#### S5-NN`), so read one card by line range.
 
 1. **One PR per card.** The branch is named `s5-NN-short-name`. Don't bundle cards,
    unless a card says it must ship with another one.
-2. **Use the AGENTS.md fast path.** Run `dev.py grep` and `dev.py map`, then read
+2. **Use the AGENTS.md fast path.** Read your card with `python3 scripts/dev.py card
+   S5-NN`, not by ROADMAP line ranges. Run `dev.py grep` and `dev.py map`, then read
    ranges of about 40–120 lines. Never open `src/01_core.js` whole.
 3. **While working, run** `python3 scripts/dev.py test` until it prints `GREEN`.
 4. **Before committing, run** `python3 scripts/dev.py gate`. It must print
