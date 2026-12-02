@@ -1,5 +1,512 @@
 # Operation Blackout — Roadmap
 
+## Stage 5 — Gameplay audit fixes (current work)
+
+**Start here for "what to work on next".** Source: the 2026-12-02 hands-on audit,
+[`docs/audits/2026-12-02-gameplay.md`](docs/audits/2026-12-02-gameplay.md). Every
+`file:line` below is at `master` @ `c2315da`. Line numbers drift, so re-find each one
+with `python3 scripts/dev.py grep` before editing. Cards are in priority order. Each
+card has a stable heading (`#### S5-NN`), so read one card by line range.
+
+### Delivery rules (for Hermes and any other agent)
+
+1. **One PR per card.** The branch is named `s5-NN-short-name`. Don't bundle cards,
+   unless a card says it must ship with another one.
+2. **Use the AGENTS.md fast path.** Run `dev.py grep` and `dev.py map`, then read
+   ranges of about 40–120 lines. Never open `src/01_core.js` whole.
+3. **While working, run** `python3 scripts/dev.py test` until it prints `GREEN`.
+4. **Before committing, run** `python3 scripts/dev.py gate`. It must print
+   `GATE GREEN`.
+5. **Get an independent review.** A different agent or session reviews
+   `git diff origin/master...HEAD -- src tests` against the card's acceptance
+   criteria. Fix everything it finds before step 6.
+6. **Run the full lane once on the exact head:** `scripts/gate.sh full <PR>`. Do this
+   after the review is clean, not after every push.
+7. **Merge:** `scripts/gate.sh merge <PR>`. It refuses unless a green full run exists
+   for that head. Auto-merge only through this command.
+8. **Same PR:** add a `CHANGELOG.md` bullet at the top, and tick the card here
+   (`- [ ]` → `- [x]`, with the PR number).
+9. **Size budget.** The build must stay under 2.375 MiB
+   (`tests/test_release_build.py:30`). At `c2315da` it was 2,473,054 bytes, about
+   17 KB of headroom. Cards that add code (S5-14, S5-16 to S5-18) must report the
+   new size in the PR body.
+10. **Design choices go to the user.** A card marked **Decision** needs the user's
+    answer first. Ask via `clarify` with the options listed and the recommended one
+    first. Don't start coding that part until they answer.
+11. **No physical-device claims.** Headless checks are not phone or laptop
+    acceptance. Say which device checks are still open.
+12. **Never edit `dist/`.** Never add binary assets. All audio stays synthesized.
+
+### Card index
+
+| ID | Card | Size | Depends on |
+|---|---|---|---|
+| S5-01 | Camera-relative bullet spread | S | — |
+| S5-02 | Per-class weapon feel (and low-ammo cue) | M | — |
+| S5-03 | TTK and early-wave balance pass | S | S5-01, S5-02 |
+| S5-04 | Phone-landscape HUD stacking | S | — |
+| S5-05 | Silent objective sound cues | XS | — |
+| S5-06 | Remove the range cliff | XS | — |
+| S5-07 | Casing glow blob near the eye | S | S5-02 |
+| S5-08 | Fixed-step box-man ragdoll | S | — |
+| S5-09 | Killfeed overlaps the minimap | XS | S5-04 |
+| S5-10 | Intermission hostile count label | XS | — |
+| S5-11 | Gun Game bot pace | S | S5-03 |
+| S5-12 | Pointer-lock rejection handling | XS | — |
+| S5-13 | Real rematch for LAN and Nearby | M | — |
+| S5-14 | Gunshot and explosion audio upgrade | M | S5-02 |
+| S5-15 | Always-on LAN relay on the homeserver | S | — |
+| S5-16 | Fewer Nearby pairing steps | M | S5-15 |
+| S5-17 | Find each other on the same Wi-Fi | S | S5-15 |
+| S5-18 | Auto-reconnect with state resync | M | S5-13 |
+
+"Probe" means a Playwright browser probe is needed as acceptance evidence, beyond
+the Node tests. Every card that changes `src/` still needs the full lane once
+before merge (rule 6).
+
+#### S5-01 Camera-relative bullet spread
+- [ ] Status: open
+- **Goal:** the shot cone has the same size whichever way the player faces.
+- **Evidence:**
+  - `src/01_core.js:7124-7128` (`ballisticSpreadVector`) adds random jitter on
+    *world* X/Y/Z and scales world Z by `SPREAD_LONGITUDINAL_SCALE = 0.3` (`:7120`).
+  - Measured mean error at spread 0.02:
+
+    | Facing | Horizontal | Vertical |
+    |---|---|---|
+    | North (−Z) | 10.0 mrad | 10.0 mrad |
+    | East (+X) | 3.0 mrad | 10.0 mrad |
+    | 60° up | 20.1 mrad | 5.4 mrad |
+
+  - Every hitscan shot goes through this, via `traceRound` at
+    `src/30_weapons.js:486-487`.
+- **Files:** `src/01_core.js` (`ballisticSpreadVector`); `tests/core/weapons.test.js`.
+- **Change:**
+  - Build `right = normalize(dir × worldUp)` and `up = right × dir`.
+  - Fall back to world X when `dir` is nearly vertical.
+  - Set `dir' = normalize(dir + right*(rx-0.5)*2s + up*(ry-0.5)*2s)`.
+  - Drop the longitudinal term. Keep the signature.
+- **Test (behavioural, weapons.test.js):** for headings N, E, S, W, NE and pitch
+  ±60°, run 2,000 seeded samples. Assert that the mean angular error off `dir`
+  matches within 5% across all headings, and that horizontal and vertical are
+  within 10% of each other.
+- **Acceptance:** that test passes. The existing pellet and bloom tests still pass,
+  or are updated with a stated reason.
+- **Note:** spreads were tuned against the broken cone. Expect S5-03 to re-tune them.
+- **Size:** S. **Depends on:** none. **Probe:** no.
+
+#### S5-02 Per-class weapon feel (and low-ammo cue)
+- [ ] Status: open
+- **Goal:** the shotgun, LMG and pistol get their own flash, kick, light, casing,
+  falloff, headshot multiplier, bloom and low-ammo cue. Today they inherit them
+  from `type`. This card covers audit findings M1 and m2.
+- **Evidence:**
+  - The weapon table is at `src/10_config_world.js:20-28`:
+
+    | Weapon | `type` | `cls` |
+    |---|---|---|
+    | M870 | `'AR'` | `'SG'` |
+    | M249 | `'AR'` | `'LMG'` |
+    | M1911 | `'SMG'` | `'PST'` |
+
+  - Only the fire sound reads `cls` (`src/01_core.js:8026`).
+  - These all key on `type`: flash `:6885-6890`, light/VFX `:7626-7637`, kick
+    `:7778`, bloom `:2571-2584`, headshot `:7354`, falloff `:295-307`, casing
+    caliber `:7839`, low-ammo `:7232,7248-7252`.
+  - Measured flash scale: M870 1.02 vs SCAR 1.28–1.56.
+  - `low_ammo` fires on every M870 shot (AR threshold 5 ≥ a 6-shell tube), and
+    from round 2 on the M1911.
+- **Files:**
+  - `src/01_core.js`: add `weaponFeelKey(w)` returning `cls || type`, and add SG,
+    LMG and PST rows to the tables above.
+  - `src/30_weapons.js`: `fireShot` `:432-482`, `traceRound` `:484-548` and
+    `finishShot` `:550-596` pass the feel key instead of `w.type`.
+  - `src/50_vfx_audio.js` casing call sites.
+  - Tests: `tests/core/weapons.test.js`, `tests/core/audio.test.js`.
+- **Change:**
+  - Make the low-ammo cue ratio-based, like the HUD (`isAmmoLow`, `:3010`):
+    `ammo <= ceil(mag * AMMO_LOW_RATIO)`.
+  - Suggested starting values:
+    - SG: flash about 1.6, kick about 1.0, red shell casing, falloff knee 0.35,
+      floor 0.25.
+    - LMG: flash about 1.2.
+    - PST: kick about 0.45, headshot ×2.0.
+- **Tests:**
+  - weapons.test.js: `weaponFeelKey` maps M870, M249 and M1911 to SG, LMG and PST.
+  - The SG flash scale and kick are greater than BR's.
+  - audio.test.js: a 6-round SG produces exactly one low-ammo cue over a full tube.
+    The M1911 produces at most 2 over 8 rounds. The M4 produces the same count as
+    before.
+- **Acceptance:** every rule call site in `30_weapons.js` that took `w.type` for
+  feel now takes the feel key. That is checked with `dev.py grep`. Recoil patterns
+  and penetration stay type-based unless the PR says why.
+- **Size:** M. **Depends on:** none. **Probe:** no, but attach one screenshot
+  (shotgun firing) to the PR.
+
+#### S5-03 TTK and early-wave balance pass
+- [ ] Status: open
+- **Goal (user's direction):** arcade-fast pace, tuned fair.
+  - Nerf the SCAR-H.
+  - Give the MK18 a close-range niche.
+  - Flatten the early-wave HP jump.
+- **Evidence:**
+  - Weapon rows are at `src/10_config_world.js:19-21`. Wave HP is
+    `waveHpMultiplier` at `src/01_core.js:314-318` (0.06 per wave).
+  - Time to kill a runner with body shots:
+
+    | Wave | M4 | MK18 | SCAR-H |
+    |---|---|---|---|
+    | 1 | 240 ms | 333 ms | 194 ms |
+    | 6 | 320 ms | 467 ms | 290 ms |
+    | 15 | 560 ms | 667 ms | 387 ms |
+
+  - Wave-2 HP of 106 pushes the M4 from 4 to 5 shots.
+- **Files:** `src/10_config_world.js`; `src/01_core.js` (`waveHpMultiplier`, and the
+  SMG falloff consts at `:286-287` if needed); `tests/core/weapons.test.js` and
+  `tests/core/waves_modes.test.js`.
+- **Change (starting point; tune with the TTK test):**
+  - SCAR-H: RPM about 540, or damage 36.
+  - MK18: damage about 22, falloff knee 0.45, plus `moveMul` 1.08 and faster ADS.
+  - Wave HP: 0.035 per wave for waves 1–5, then the current slope, so the M4 keeps
+    4 body shots through wave 3.
+- **Tests:**
+  - weapons.test.js: a TTK table helper, built from `CFG`-shaped rows and core
+    rules, asserts the following.
+    - At ≤10 m and waves 1–6, MK18 TTK ≤ M4 TTK.
+    - At 40 m, M4 TTK < MK18 TTK.
+    - SCAR TTK is never more than 15% faster than M4 TTK at any wave from 1 to 15.
+  - waves_modes.test.js: runner HP ≤ 104 through wave 2, and the curve stays
+    monotonic.
+- **Acceptance:** tests pass, and the TTK table goes in the PR body. If the size of
+  a change is a judgement call, `clarify` the user with the table.
+- **Size:** S. **Depends on:** S5-01 (spreads) and S5-02 (class falloff).
+  **Probe:** no.
+
+#### S5-04 Phone-landscape HUD stacking
+- [ ] Status: open
+- **Goal:** on short landscape screens, nothing in the top HUD overlaps.
+- **Evidence:**
+  - At 915×412 with touch, the SCORE, CREDITS and UAV badge print over one
+    another under the pause button.
+  - The `GET READY` banner covers the hostile count and the compass.
+  - CSS: `src/00_head.html:46` (`#credit-hud`), `:60` (`#streak-hud`), `:133`
+    (`#score-hud`), `:136-143` (`#wave-hud`, `#compass`), `:188` (`#wave-banner`).
+- **Files:** `src/00_head.html` (CSS only); a check in `scripts/probe_live.py` or a
+  new small probe.
+- **Change:**
+  - Add a `@media (max-height: 480px) and (orientation: landscape)` block on
+    `body.touch` that stacks the score, credit and streak HUD with fixed gaps.
+  - Hide credits outside Survival.
+  - Move `#wave-banner` below the compass, at about 34% of viewport height.
+- **Test (probe):** at 915×412 with `isMobile` and `hasTouch`, deploy Survival and
+  assert that no two visible HUD elements' bounding boxes intersect. The audit
+  harness's overlap check is described in the audit doc. Repeat at 1280×720 and
+  1920×1080.
+- **Acceptance:** the probe passes in the mobile shard. Desktop layout is unchanged.
+- **Size:** S. **Depends on:** none. **Probe:** yes.
+
+#### S5-05 Silent objective sound cues
+- [ ] Status: open
+- **Goal:** intel pickup and charge planted make a sound.
+- **Evidence:**
+  - `src/60_hud_waves.js:1080` plays `'ammo_pickup'` and `:1130` plays
+    `'grenade_bounce'`. Neither exists in `SOUND_RECIPES`.
+  - `playSound` returns silently (`src/50_vfx_audio.js:926`).
+- **Files:** `src/60_hud_waves.js`; `tests/core/audio.test.js`, or a Node test that
+  reads the sources.
+- **Change:** use existing recipes, for example `pickup` and
+  `objective_complete`/`stationPurchaseSound()`, or add the two recipes.
+- **Test:** scan `src/*.js` (excluding `05_` and `06_`) for literal
+  `playSound('x')` and `playSound3D('x'`. Assert that every `x` is a key of
+  `SOUND_RECIPES`. Parse the object the way the audit did. This guards against
+  any future typo.
+- **Acceptance:** the test passes, and fails if either call is reverted.
+- **Size:** XS. **Depends on:** none. **Probe:** no.
+
+#### S5-06 Remove the range cliff
+- [ ] Status: open
+- **Goal:** rounds past `w.range` still hit at reduced damage, instead of vanishing.
+- **Evidence:**
+  - `src/30_weapons.js:492` sets `raycaster.far = w.range`.
+  - So the M870 does nothing at 33 m, the M1911 at 61 m and the MK18 at 81 m, with
+    no impact and no tracer endpoint.
+  - The falloff rule `src/01_core.js:277-284` already floors damage.
+- **Files:** `src/30_weapons.js` (`traceRound`); `src/01_core.js` (a
+  `weaponTraceDistance(range)` helper); `tests/core/weapons.test.js`.
+- **Change:** trace to `max(range * 2, 150)`. Damage keeps using `range` for falloff.
+  The SG floor comes from S5-02.
+- **Test:** `weaponTraceDistance(32) >= 64`, and `>= 150` for every config weapon.
+  `playerBulletDamage` at 1.5 × range equals the floor and is above 0.
+- **Acceptance:** tests pass. Tracer and impact appear for long misses.
+- **Size:** XS. **Depends on:** none (better after S5-02). **Probe:** no.
+
+#### S5-07 Casing glow blob near the eye
+- [ ] Status: open
+- **Goal:** casings leave from the viewmodel's ejection port, without a bloom blob.
+- **Evidence:**
+  - `src/50_vfx_audio.js:342-360` spawns casings in the world scene at camera +0.25
+    right, −0.15 up, +0.3 forward.
+  - Measured 0.43 m from the eye, at screen position (1111–1265, 425–570) px at
+    1280×720. The gun is drawn by its own camera, so the casing does not line up
+    with it.
+- **Files:** `src/50_vfx_audio.js` (`spawnCasing`); `src/32_viewmodels.js:813`
+  (`muzzleWorldPos`, add an `ejectWorldPos`); `tests/core/vfx_hud_perf.test.js`.
+- **Change:** spawn at the ejection-port world position, at least 0.7 m from the
+  eye, and keep casing materials non-emissive or out of the bloom threshold.
+- **Test:** a core helper `casingSpawnOffset(...)` keeps the spawn ≥ 0.7 m from the
+  camera and inside a cone to the right of view. Unit-test that rule.
+- **Acceptance:** test passes. A PR screenshot of SCAR sustained fire shows no blob.
+- **Size:** S. **Depends on:** S5-02 (casing type per class). **Probe:** screenshot only.
+
+#### S5-08 Fixed-step box-man ragdoll
+- [ ] Status: open
+- **Goal:** box-man corpses fall the same way at 30, 60 and 144 FPS. Box-men are the
+  phone default, because `enemyDetailed` is false on touch.
+- **Evidence:**
+  - `src/45_ragdoll.js:177` calls `CORE.ragdollStep` once per rendered frame, with
+    `dt` capped at 1/45 s.
+  - Damping 0.985, friction 0.72 and 4 iterations run per frame
+    (`src/01_core.js:4362-4377,4486-4520`).
+  - Chest hits the floor at 0.80 s at 30 FPS, 0.68 s at 60 FPS and 1.03 s at
+    144 FPS.
+  - The soldier rig already uses a fixed step (`src/38_soldier.js` `sdUpdateRagdoll`).
+- **Files:** `src/45_ragdoll.js` (an accumulator like `sdUpdateRagdoll`), or a core
+  `ragdollAdvance(rag, dt, h)`; `tests/core/vfx_hud_perf.test.js`.
+- **Test:** simulate the same impulse at frame dt of 1/30, 1/60 and 1/144 for 2 s
+  through the new advance function. The chest floor-contact time agrees within
+  0.05 s, and the settle position within 0.1 m.
+- **Acceptance:** test passes. The existing ragdoll tests still pass.
+- **Size:** S. **Depends on:** none. **Probe:** no.
+
+#### S5-09 Killfeed overlaps the minimap
+- [ ] Status: open
+- **Goal:** killfeed lines never draw over the minimap.
+- **Evidence:** at 1280×720, multi-kill lines print across the minimap circle. CSS is
+  at `src/00_head.html:147` (`#minimap`), `:184` (`.killfeed-item`) and `:405`
+  (left-layout killfeed).
+- **Files:** `src/00_head.html`.
+- **Change:** anchor `#killfeed` below the minimap (top ≥ minimap top + height +
+  8 px), or move it to the right column on desktop.
+- **Test (probe):** reuse the S5-04 overlap probe and add the killfeed after forcing
+  4 entries with `pushKillfeed`, at 1280×720 and 915×412.
+- **Size:** XS. **Depends on:** S5-04 (shares the probe). **Probe:** yes.
+
+#### S5-10 Intermission hostile count label
+- [ ] Status: open
+- **Goal:** the intermission does not read "WAVE 1 · 8 HOSTILES".
+- **Evidence:** `src/60_hud_waves.js:1315-1316` deliberately shows the next wave's
+  count while the header still shows the cleared wave. Players read it as wrong.
+- **Files:** `src/60_hud_waves.js`; `src/01_core.js` (`hostilesRemainingLabel`, or a
+  new `intermissionHostilesLabel(n)` → `"NEXT WAVE · 8"`); `tests/core/vfx_hud_perf.test.js`.
+- **Test:** the label helper returns the "NEXT WAVE" form between waves and the
+  current form during a wave.
+- **Size:** XS. **Depends on:** none. **Probe:** no.
+
+#### S5-11 Gun Game bot pace
+- [ ] Status: open
+- **Goal:** Gun Game bots don't out-climb a competent player in the first minute.
+- **Evidence:**
+  - This is a feel finding from two 14-second runs: on Snowy the leader reached
+    tier 4/20 while the player died twice, and on Urban the player was at 30 HP
+    after 14 s.
+  - Code: `gunGameBotDamageMul` at `src/01_core.js:8194`. Bot weapon is
+    `gunGameBotWeapon` (`src/40_enemies.js:704`).
+- **Files:** `src/01_core.js` (Gun Game rules `:8142-8230`);
+  `tests/core/waves_modes.test.js`.
+- **Change:** first *measure*. Run a headless 3-minute Gun Game per difficulty and
+  log bot kills per minute. Then cap the bot climb rate per difficulty, using a
+  reaction delay and a damage multiplier tied to `difficulty(key)`.
+- **Test:** a rule test that bot effective damage and reaction scale with the
+  difficulty table, plus the measured kills-per-minute table in the PR body.
+- **Acceptance:** at Medium, the median leader tier after 60 s is ≤ 3 (probe
+  measurement).
+- **Size:** S. **Depends on:** S5-03. **Probe:** yes (measurement).
+
+#### S5-12 Pointer-lock rejection handling
+- [ ] Status: open
+- **Goal:** no uncaught promise errors, and a clear hint when the mouse lock is refused.
+- **Evidence:** `canvas.requestPointerLock()` is not caught at
+  `src/70_main.js:43,1016,1102,1222`. The audit saw an uncaught `WrongDocumentError`.
+- **Files:** `src/70_main.js`; maybe `src/00_head.html` for the hint.
+- **Change:** add a `requestLockSafe()` helper that wraps the call. It handles both
+  a Promise return and a sync throw, and shows "CLICK TO AIM" when the lock fails.
+- **Test:** a Node test with a stub canvas whose `requestPointerLock` rejects: no
+  unhandled rejection, and the hint flag is set. If the helper can't be loaded in
+  Node, add a release-suite string check.
+- **Size:** XS. **Depends on:** none. **Probe:** no.
+
+#### S5-13 Real rematch for LAN and Nearby
+- [ ] Status: open
+- **Goal:** after a duel, REMATCH starts a new duel with the same opponent, with no
+  page reload and no re-pairing.
+- **Evidence:**
+  - LAN: `btn-lan-rematch` is `location.reload()` (`src/72_lan.js:1008`). Duels
+    started from the menu buttons have no `?lan=` in the URL (`:955-958`), so the
+    reload drops to the menu and the opponent sees "challenger left".
+  - Nearby: the button is hidden during Nearby matches (`src/73_nearby.js:417`).
+- **Files:** `src/72_lan.js`, `src/73_nearby.js`, `src/01_core.js` (message
+  validation); `tests/core/lan.test.js`, `tests/test_nearby_reliability.js`,
+  `tests/probe_lan_duel.py`, `tests/probe_nearby.py`.
+- **Change:**
+  - Add `{type:'rematch'}` / `{type:'rematch-ok'}` messages.
+  - The host resets scores and calls `lanPrepareDuel` + `lanStartMatch` on both
+    sides over the open WebSocket or data channel.
+  - The button shows "WAITING FOR OPPONENT" until both have pressed it.
+- **Tests:**
+  - lan.test.js: a rematch message is only accepted after a result, and resets the
+    score and target.
+  - Probes: finish a duel, then press rematch on both sides. The second duel
+    starts, and the URL and connection are unchanged.
+- **Acceptance:** both probes pass. No reload happens (assert a page-load counter
+  stays the same).
+- **Size:** M. **Depends on:** none. **Probe:** yes (LAN and Nearby shards).
+
+#### S5-14 Gunshot and explosion audio upgrade
+- [ ] Status: open
+- **Goal:** shots and explosions have a tail and a distance character, not dry blips.
+- **Evidence:**
+  - All sounds are synthesized. Gunshot bodies are 0.07–0.2 s; explosions are
+    0.65 s and 0.80 s (`src/50_vfx_audio.js` `SOUND_RECIPES` `:653`).
+  - The player's own shots are non-spatial.
+  - `playSound3D` disconnects after a fixed 800 ms (`:972`), which would cut any
+    longer tail.
+  - The music already builds a convolver (`:1053`).
+- **Files:**
+  - `src/50_vfx_audio.js`: a shared SFX reverb send built from a generated impulse
+    response. Add a "distant" layer (a high-passed crack plus a low thump) for
+    sources beyond about 30 m, and for the player's shots a short slap tail scaled
+    by `SOUND_RECIPES` class.
+  - `src/01_core.js`: pure rules for the wet/dry mix by distance, the distant-layer
+    threshold, and `soundTeardownMs(recipe, rate) = recipeDuration / rate + 100`.
+  - Tests: `tests/core/audio.test.js`.
+- **Tests:**
+  - Teardown ≥ recipe duration / playback rate, for every recipe at rate 0.9.
+  - The distant layer turns on past the threshold, and the wet mix rises with
+    distance.
+  - Explosion recipe duration ≥ 1.5 s.
+- **Acceptance:** tests pass, and the build size is reported (rule 9). The user
+  approves by ear on a real device. Ask with `clarify`, offering keep / tweak /
+  revert, and recommend "keep" only if they confirm.
+- **Size:** M. **Depends on:** S5-02 (class keys). **Probe:** no. The full lane
+  still runs the audio probes.
+
+#### S5-15 Always-on LAN relay on the homeserver
+- [ ] Status: open
+- **Goal:** home players open one bookmarked address and press HOST or JOIN. Nobody
+  runs `node tools/lan-host.mjs` by hand.
+- **Evidence:**
+  - `tools/lan-host.mjs:36-48` already serves the game and the relay (default port
+    8787, `--game` to serve a build).
+  - Joining defaults to the serving host (`src/72_lan.js:74-83`, `lanAddressField`),
+    so a page loaded from the relay needs no address typing.
+  - Today someone must start the relay on a PC each session.
+- **Files:**
+  - `tools/lan-host.service`, a systemd unit: user `ob`, restart always, args
+    `--host 0.0.0.0 --port 8787 --game /opt/operation-blackout/dist/Operation Blackout.html`.
+  - `tools/README-lan-host.md`: install steps for the homeserver (Linux, LAN
+    `192.168.1.14`), including firewall allow on 8787 from the LAN only.
+  - A deploy hook (or the homeserver's existing publish script) that copies the new `dist/`
+    build after a merge.
+  - `tests/test_lan_host.mjs`: a `--game` path test, if it is not covered already.
+- **Change:** no game-code change is required.
+- **Acceptance:**
+  - On the homeserver, `systemctl is-active` reports active after a reboot.
+  - From a phone on the Wi-Fi, `http://192.168.1.14:8787/` loads, and HOST/JOIN
+    connects with no typing.
+  - Hermes performs the install only with the user's OK, because it changes a
+    server.
+- **Note on phones:** plain `http://` on the LAN works for WebSocket play. PWA
+  install and some sensors need HTTPS, so leave HTTPS out of scope unless the user
+  asks.
+- **Size:** S. **Depends on:** none. **Probe:** no (run `tests/test_lan_host.mjs`).
+
+#### S5-16 Fewer Nearby pairing steps
+- [ ] Status: open
+- **Goal:** pairing two phones takes one action per player where possible.
+- **Constraint:**
+  - WebRTC always needs an offer and an answer to cross between the browsers.
+  - With no server at all, that means two exchanges: today's invite QR plus the
+    reply QR or paste (`src/73_nearby.js:30` `nearbyEncode`, `:218`
+    `nearbyDisplayCode`, `:255` `nearbyScan`, `:353` `nearbyConnectCode`).
+  - A single scan is only possible when something relays the answer back.
+- **Decision (ask the user via `clarify`):**
+  - **A (recommended):** when the homeserver relay from S5-15 is reachable, use it
+    as the signalling channel. The host shows a 4-digit room code, the guest types
+    it (or scans one QR), and the offer and answer go through the relay. That is
+    one step per player. The current two-QR offline flow stays as the fallback when
+    the relay is unreachable.
+  - **B:** shorten the offline flow only, with smaller codes, auto-advance after a
+    scan, and a single "show my reply" screen. This keeps 2 exchanges with fewer
+    taps.
+  - **C:** both A and B.
+- **Files:** `src/73_nearby.js`; `src/72_lan.js` (relay message type for SDP);
+  `tools/lan-host.mjs` (room routing); `tests/test_nearby_reliability.js`;
+  `tests/test_lan_host.mjs`; `tests/probe_nearby.py`.
+- **Tests:**
+  - test_lan_host.mjs: two clients in room `1234` exchange an SDP blob. A third
+    client in another room never receives it.
+  - probe_nearby.py: pairing via room code reaches a duel, and the offline
+    fallback still passes.
+- **Acceptance:** the probe passes both paths. Steps are counted in the PR body
+  (taps or scans per player).
+- **Size:** M. **Depends on:** S5-15 (for A). **Probe:** yes.
+
+#### S5-17 Find each other on the same Wi-Fi
+- [ ] Status: open
+- **Goal:** a joining player sees open games, instead of needing an address.
+- **Constraint:** a web page cannot scan the LAN. There is no UDP broadcast and no
+  mDNS API, and WebRTC hides local IPs behind `.local` names. Discovery needs a
+  known address.
+- **Decision (ask the user via `clarify`):**
+  - **A (recommended):** the S5-15 relay keeps a lobby list of hosts waiting for a
+    challenger. JOIN shows the list with one tap per entry. The address is the
+    bookmarked homeserver, which can be installed as a home-screen shortcut.
+  - **B:** the host screen shows a QR of its join URL. The guest scans it with the
+    camera app, so it works without the homeserver.
+  - **C:** both A and B.
+- **Files:** `tools/lan-host.mjs` (a `lobby` message listing hosts); `src/72_lan.js`
+  (join list UI); `src/00_head.html`; `tests/test_lan_host.mjs`; `tests/probe_lan_duel.py`.
+- **Tests:**
+  - test_lan_host.mjs: the lobby lists an open host, and drops it when it fills or
+    disconnects.
+  - probe_lan_duel.py: the guest joins by tapping the lobby entry.
+- **Size:** S. **Depends on:** S5-15. **Probe:** yes.
+
+#### S5-18 Auto-reconnect with state resync
+- [ ] Status: open
+- **Goal:** a short Wi-Fi drop does not end the duel.
+- **Evidence:**
+  - LAN `ws.onclose` (`src/72_lan.js:100-104`) only sets "CONNECTION LOST". There is
+    no retry.
+  - Nearby has a stall detector (`src/73_nearby.js:138`), but it does not rebuild
+    the channel.
+  - The audit confirmed a closed guest can rejoin by reloading, but the duel state
+    is lost.
+- **Files:** `src/72_lan.js`, `src/73_nearby.js`, `src/01_core.js` (pure reconnect
+  policy and resync validation), `tools/lan-host.mjs` (hold the slot for 10 s);
+  `tests/core/lan.test.js`, `tests/test_lan_host.mjs`, `tests/probe_lan_duel.py`.
+- **Change:**
+  - On close, retry 3 times, 1 s apart, before showing the overlay. During the
+    retry the game is paused with a "RECONNECTING…" banner.
+  - The host keeps the guest slot and score for 10 s.
+  - On rejoin, the host sends a full snapshot: positions, HP, scores, timer and
+    life ids. The guest applies it with `lanValidSnapshot`.
+  - Nearby: on a stall, try an ICE restart once. If that fails, fall back to the
+    relay signalling from S5-16.
+- **Tests:**
+  - lan.test.js: the reconnect policy gives attempts at 1, 2 and 3 s, then gives
+    up. A resync snapshot restores the score and timer.
+  - test_lan_host.mjs: a slot is held for 10 s and then released.
+  - Probe: restart the relay mid-duel within 2 s; the duel continues with the same
+    scores.
+- **Decision (ask the user via `clarify`):** what happens after all retries fail?
+  - **A (recommended):** show the result as "NO CONTEST" and keep the scores in
+    stats.
+  - **B:** discard the match.
+- **Size:** M. **Depends on:** S5-13. **Probe:** yes.
+
+---
+
 ## Approved gameplay and LAN follow-up
 
 1. **Gameplay preview first.** Preserve body collision on large enemies while removing the excess stand-off gap and making contact knife hits reliable. Retain Off / ADS Only / Always On gyro modes and add per-axis sensitivity and inversion. Default the mobile sniper's combined ADS + Fire button to fire once on release, including quick taps; offer the existing hold-to-fire behavior in settings. Use a longer steerable slide with a more pronounced animation that ends crouched; add Hold / Toggle crouch on mobile and desktop (Hold default). Select the in-game airstrike zone on the minimap and show a clearer warning and impact. Keep the existing offline and hosted builds working.
