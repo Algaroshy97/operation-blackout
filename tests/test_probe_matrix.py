@@ -153,6 +153,23 @@ exec(compile(ast.fix_missing_locations(ast.Module(body=[ast.Expr(value=call)], t
         self.assertIn('fetch-depth: 0', browser, 'progression needs full history')
         self.assertGreaterEqual(self.job_timeout(browser), 60)
 
+    def test_progression_shards_run_every_probe_exactly_once(self):
+        # Rebalancing moves probes between the two runners by measured time; it must
+        # never drop or duplicate one, and failures must still propagate.
+        tree = ast.parse((ROOT / 'scripts/probe_live.py').read_text())
+        labels = []
+        for runner in ('run_progression', 'run_progression_2'):
+            fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == runner)
+            self.assertFalse(any(isinstance(n, ast.Try) for n in ast.walk(fn)),
+                             f'{runner} must not swallow probe failures')
+            labels += [n.args[0].value for n in ast.walk(fn) if isinstance(n, ast.Call)
+                       and isinstance(n.func, ast.Name) and n.func.id == '_timed_probe']
+        self.assertEqual(sorted(labels), sorted([
+            'stage2-weapons', 'stage2-perk', 'stage2-gunsmith', 'stage2-migration',
+            'stage2-attachment-matrix', 'stage2-legacy-build', 'stage2-resupply',
+            'stage2-cosmetics', 'stage2-review', 'stage2-review-mag', 'stage2-recoil-review',
+            'stage2-pellet-review', 'stage2-compound-spread', 'stage2-wave-challenge']))
+
     # --- helpers for the two-tier workflow -------------------------------
     def workflow(self):
         return (ROOT / '.github/workflows/ci.yml').read_text()

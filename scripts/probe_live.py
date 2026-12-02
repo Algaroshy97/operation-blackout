@@ -6583,7 +6583,7 @@ def _timed_probe(label, fn, build):
 
 def run_progression(args, checks):
     # Progression acceptance, part 1: rank-one loadout, perk, gunsmith, attachments,
-    # save migration and the legacy-build upgrade. Part 2 is run_progression_2; the
+    # save migration, the legacy-build upgrade and resupply. Part 2 is run_progression_2; the
     # split is by measured probe time (each probe logs its duration) so the two CI
     # jobs finish close together.
     from probe_stage2_weapons import main as probe_stage2_weapons
@@ -6608,21 +6608,23 @@ def run_progression(args, checks):
     _timed_probe('stage2-legacy-build', probe_stage2_legacy_build, args.build)
     checks.append(('stage2-legacy-build', True))
 
+    from probe_stage2_resupply import main as probe_stage2_resupply
+    _timed_probe('stage2-resupply', probe_stage2_resupply, args.build)
+    checks.append(('stage2-resupply', True))
+
 
 def run_progression_2(args, checks):
     # Progression acceptance, part 2: cosmetics, the wave challenge and the
-    # weapon-handling comparisons (sway, magazines, resupply, recoil, pellets, spread).
+    # weapon-handling comparisons (sway, magazines, recoil, pellets, spread).
     from probe_stage2_cosmetics import main as probe_stage2_cosmetics
     _timed_probe('stage2-cosmetics', probe_stage2_cosmetics, args.build)
     checks.append(('stage2-cosmetics', True))
 
     from probe_stage2_review import main as probe_stage2_review
     from probe_stage2_review_mag import main as probe_stage2_review_mag
-    from probe_stage2_resupply import main as probe_stage2_resupply
     _timed_probe('stage2-review', probe_stage2_review, args.build)
     _timed_probe('stage2-review-mag', probe_stage2_review_mag, args.build)
-    _timed_probe('stage2-resupply', probe_stage2_resupply, args.build)
-    checks.extend([('stage2-sway-shot', True), ('stage2-mag-comparison', True), ('stage2-resupply', True)])
+    checks.extend([('stage2-sway-shot', True), ('stage2-mag-comparison', True)])
 
     from probe_stage2_recoil_review import main as probe_stage2_recoil_review
     from probe_stage2_pellet_review import main as probe_stage2_pellet_review
