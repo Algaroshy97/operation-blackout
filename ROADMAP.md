@@ -65,7 +65,7 @@ the Node tests. Every card that changes `src/` still needs the full lane once
 before merge (rule 6).
 
 #### S5-01 Camera-relative bullet spread
-- [ ] Status: open
+- [x] Status: implemented in PR #32
 - **Goal:** the shot cone has the same size whichever way the player faces.
 - **Evidence:**
   - `src/01_core.js:7124-7128` (`ballisticSpreadVector`) adds random jitter on
