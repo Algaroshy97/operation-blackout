@@ -4,6 +4,10 @@ Recent changes verified against the repository's commit history and diffs, newes
 first. This is not a complete release archive. Commit titles are historical labels,
 not proof of deployment status, device support or measured frame-rate improvements.
 
+## Release tooling — stop tracking here.now publish state
+
+- No gameplay change. `.herenow/state.json` is rewritten by every publish, so tracking it left the live tree dirty and made the next `gate.sh publish` refuse to run. It is now gitignored and kept only locally; the publisher still targets the canonical slug.
+
 ## Gameplay — Early-wave and rifle balance (S5-03)
 
 - The M4 still takes four body shots to drop a standard runner through wave 3. The fast-cycle MK18 aims and strafes faster and competes up close, but the M4 wins at 40 m. The SCAR-H fires more slowly and deals less damage per shot.
