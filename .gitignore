@@ -12,3 +12,7 @@ __pycache__/
 # Local convenience copies/snapshots; the public playable file stays in dist/.
 /index.html
 /Operation Blackout*.html
+
+# here.now publish metadata: rewritten on every publish (new versionId, temp path).
+# Tracking it left the tree dirty after each release and blocked the next publish.
+.herenow/state.json
