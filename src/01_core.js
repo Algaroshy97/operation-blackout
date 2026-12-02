@@ -283,7 +283,7 @@ const CORE = (function () {
     return 1 + (floor - 1) * t;
   }
 
-  const FALLOFF_SMG_KNEE = 0.38;
+  const FALLOFF_SMG_KNEE = 0.45;
   const FALLOFF_SMG_MIN_MUL = 0.45;
   const FALLOFF_AR_KNEE = 0.58;
   const FALLOFF_AR_MIN_MUL = 0.65;
@@ -317,9 +317,12 @@ const CORE = (function () {
     return Math.round(baseCount + (n - 1) * growth);
   }
   function waveHpMultiplier(n, perWave, cap) {
-    const p = perWave === undefined ? 0.06 : perWave;
     const c = cap === undefined ? 2.2 : cap;
-    return Math.min(c, 1 + p * (Math.max(1, n) - 1));
+    const steps = Math.max(1, n) - 1;
+    if (perWave !== undefined) return Math.min(c, 1 + perWave * steps);
+    // Keep the starting rifle at four body shots through wave 3, then ramp up.
+    return Math.min(c, 1 + 0.02 * Math.min(steps, 2) +
+      0.035 * Math.min(Math.max(0, steps - 2), 2) + 0.06 * Math.max(0, steps - 4));
   }
   function waveRangedAccuracy(n, base, perWave, max) {
     return Math.min(max, base + n * perWave);

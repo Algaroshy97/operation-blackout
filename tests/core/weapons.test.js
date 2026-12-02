@@ -3,6 +3,71 @@
 // Part of the src/01_core.js suite; tests/test_core.js runs every file in tests/core/.
 // Run alone: node --test tests/core/weapons.test.js
 const { test, assert, path, CORE, kindsAt, box, settle, M4 } = require('./_shared');
+const { readFileSync } = require('node:fs');
+const { runInNewContext } = require('node:vm');
+
+function balanceConfig() {
+  const source = readFileSync(path.join(__dirname, '../../src/10_config_world.js'), 'utf8');
+  return runInNewContext(source.slice(source.indexOf('const CFG ='), source.indexOf('const $id =')) + '\nCFG;');
+}
+
+function runnerBodyTtk(cfg, weapon, wave, distance) {
+  const hp = CORE.enemyMaxHealth(0, cfg.ai.maxHealth, wave, cfg.wave.victoryWave, 1, 1, false);
+  const damage = CORE.playerBulletDamage(weapon.dmg, false, cfg.ai.headshotMul, distance, weapon.range, 1, CORE.weaponFeelKey(weapon));
+  const shots = Math.ceil(hp / damage);
+  // First shot lands at t=0. Full-auto cadence only; no ADS time or reloads.
+  return { shots, ms: (shots - 1) * CORE.weaponFireInterval(weapon.rpm) * 1000 };
+}
+
+test('S5-03: the MK18 matches or beats the M4 up close through wave 6', () => {
+  const cfg = balanceConfig();
+  const [m4, mk18] = cfg.weapons;
+  for (let wave = 1; wave <= 6; wave++) {
+    const rifle = runnerBodyTtk(cfg, m4, wave, 10);
+    const smg = runnerBodyTtk(cfg, mk18, wave, 10);
+    assert.ok(smg.ms <= rifle.ms + 1e-9, `wave ${wave}: MK18 ${smg.ms} ms vs M4 ${rifle.ms} ms`);
+    if (wave <= 3) assert.strictEqual(rifle.shots, 4, `wave ${wave}: M4 shots`);
+  }
+});
+
+test('S5-03: the M4 beats the MK18 at 40 m through the campaign', () => {
+  const cfg = balanceConfig();
+  const [m4, mk18] = cfg.weapons;
+  for (let wave = 1; wave <= cfg.wave.victoryWave; wave++) {
+    const rifle = runnerBodyTtk(cfg, m4, wave, 40).ms;
+    const smg = runnerBodyTtk(cfg, mk18, wave, 40).ms;
+    assert.ok(rifle < smg, `wave ${wave}: M4 ${rifle} ms vs MK18 ${smg} ms`);
+  }
+});
+
+test('S5-03: MK18 damage tapers after 45% of its range', () => {
+  const mk18 = balanceConfig().weapons[1];
+  const damageAt = fraction => CORE.playerBulletDamage(mk18.dmg, false, 1, mk18.range * fraction, mk18.range, 1, CORE.weaponFeelKey(mk18));
+  assert.strictEqual(damageAt(0.45), mk18.dmg);
+  assert.ok(damageAt(0.46) < mk18.dmg);
+});
+
+test('S5-03: the SCAR-H has at most a 15% TTK lead over the M4 within 40 m', () => {
+  const cfg = balanceConfig();
+  const [m4, , scar] = cfg.weapons;
+  for (let distance = 0; distance <= 40; distance++) {
+    for (let wave = 1; wave <= cfg.wave.victoryWave; wave++) {
+      const rifle = runnerBodyTtk(cfg, m4, wave, distance).ms;
+      const battleRifle = runnerBodyTtk(cfg, scar, wave, distance).ms;
+      assert.ok(battleRifle >= 0.85 * rifle, `wave ${wave}, ${distance} m: SCAR-H ${battleRifle} ms vs M4 ${rifle} ms`);
+    }
+  }
+});
+
+test('S5-03: the MK18 aims and strafes faster than its class defaults', () => {
+  const mk18 = balanceConfig().weapons[1];
+  const aim = CORE.weaponAdsSpeed(mk18.type, mk18.adsSpeed);
+  const strafe = CORE.weaponAdsMoveMultiplier(mk18.type, mk18.moveMul);
+  assert.strictEqual(aim, 1.35);
+  assert.strictEqual(strafe, 1.28);
+  assert.ok(aim > CORE.weaponAdsSpeed(mk18.type));
+  assert.ok(strafe > CORE.weaponAdsMoveMultiplier(mk18.type));
+});
 
 test('S5-02: weapon feel prefers class and falls back to type', () => {
   for (const [name, type, cls] of [['M870', 'AR', 'SG'], ['M249', 'AR', 'LMG'], ['M1911', 'SMG', 'PST']]) {
@@ -1469,7 +1534,7 @@ test('tactical stance spread, blast camera shake, weapon headshots, and enemy ac
 
 test('tactical combat balance, target evasion, backstab execution, and weapon falloff rules (v124 balance tuning)', () => {
   // 1. Weapon-class ballistic falloff constants & params
-  assert.strictEqual(CORE.FALLOFF_SMG_KNEE, 0.38);
+  assert.strictEqual(CORE.FALLOFF_SMG_KNEE, 0.45);
   assert.strictEqual(CORE.FALLOFF_SMG_MIN_MUL, 0.45);
   assert.strictEqual(CORE.FALLOFF_AR_KNEE, 0.58);
   assert.strictEqual(CORE.FALLOFF_AR_MIN_MUL, 0.65);
@@ -1479,7 +1544,7 @@ test('tactical combat balance, target evasion, backstab execution, and weapon fa
   assert.strictEqual(CORE.FALLOFF_SR_MIN_MUL, 0.90);
 
   const smgParams = CORE.weaponFalloffParams('SMG');
-  assert.strictEqual(smgParams.kneeFrac, 0.38);
+  assert.strictEqual(smgParams.kneeFrac, 0.45);
   assert.strictEqual(smgParams.minMul, 0.45);
 
   const arParams = CORE.weaponFalloffParams('AR');
