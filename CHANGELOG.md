@@ -4,6 +4,10 @@ Recent changes verified against the repository's commit history and diffs, newes
 first. This is not a complete release archive. Commit titles are historical labels,
 not proof of deployment status, device support or measured frame-rate improvements.
 
+## Developer workflow — progression shard rebalance
+
+- No gameplay change. Rebalance the progression shards from CI per-probe timings (365 s / 516 s): `stage2-resupply` (~79 s) moves from `progression-2` to `progression`. A contract test now checks that the two runners run every progression probe exactly once.
+
 ## Developer workflow — gameplay shard split
 
 - No gameplay change. Split the ~16-minute `gameplay` browser shard: `gameplay` keeps the survival page and the TDM/FFA/Domination/Gun Game deploys, `gameplay-2` runs the map x mode matrix and the graphics probe in its own browser. Every check is kept; `gameplay-2` adds its own console-error check. Both log per-phase wall time.
