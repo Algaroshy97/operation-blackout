@@ -5,7 +5,8 @@
     python3 scripts/dev.py test --all      every quick test (= the CI fast lane, ~10 s)
     python3 scripts/dev.py test --list     show what would run, run nothing
     python3 scripts/dev.py gate            build + the two ship gates (~6 s)
-    python3 scripts/dev.py map FILE        outline of a file (sections, functions, tests)
+    python3 scripts/dev.py map FILE        outline of a file (sections, functions, tests), <=6 KB
+    python3 scripts/dev.py card S5-NN      print one ROADMAP.md card
     python3 scripts/dev.py grep REGEX      git grep over code, long lines cut, capped
     python3 scripts/dev.py snapshots       list versioned HTML copies in the repo root
 
@@ -16,7 +17,9 @@ tests' details when red. The raw `node --test tests/*.js` spec output is ~70 KB
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
+import io
 import re
 import shutil
 import subprocess
@@ -352,7 +355,40 @@ def cmd_gate(a: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+MAP_CAP = 6 * 1024  # bytes of compact `map` output; --verbose is uncapped
+
+
 def cmd_map(a: argparse.Namespace) -> int:
+    """Compact outlines are capped at MAP_CAP. A JS outline that is too long first drops
+    to section headings with name counts; anything still too long is cut, with a hint."""
+    if a.verbose:
+        return _print_map(a)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        status = _print_map(a)
+    out = buf.getvalue()
+    if len(out.encode("utf-8")) > MAP_CAP and Path(a.file).suffix in (".js", ".mjs", ".cjs"):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            _print_map(argparse.Namespace(**{**vars(a), "headings_only": True}))
+            print(f"(over {MAP_CAP // 1024} KB: section headings only, (N) = names in it; --verbose lists every name)")
+        out = buf.getvalue()
+    lines = out.splitlines()
+    shown, size = [], 0
+    hint_room = 200
+    for line in lines:
+        size += len(line.encode("utf-8")) + 1
+        if size > MAP_CAP - hint_room:
+            break
+        shown.append(line)
+    print("\n".join(shown))
+    if len(shown) < len(lines):
+        print(f"... map truncated at {MAP_CAP // 1024} KB ({len(shown)} of {len(lines)} lines): "
+              f"use --verbose for the full outline, or dev.py grep 'name'")
+    return status
+
+
+def _print_map(a: argparse.Namespace) -> int:
     path = (ROOT / a.file) if not Path(a.file).is_absolute() else Path(a.file)
     if not path.exists():
         print("no such file:", a.file)
@@ -386,8 +422,14 @@ def cmd_map(a: argparse.Namespace) -> int:
     current: list[str] = []
     cur_head = ""
 
+    headings_only = getattr(a, "headings_only", False)
+
     def flush() -> None:
-        if current or cur_head.strip():
+        if headings_only:  # dense fallback: line, heading, how many names it holds
+            if cur_head.strip():
+                line_no, title = cur_head.split("## ", 1)
+                print(f"{line_no.strip():>5} {title.rstrip(': ')[:44]}" + (f" ({len(current)})" if current else ""))
+        elif current or cur_head.strip():
             print((cur_head or "        ") + " ".join(current))
 
     if a.verbose or suffix not in (".js", ".mjs", ".cjs"):
@@ -419,6 +461,32 @@ def cmd_map(a: argparse.Namespace) -> int:
             elif not name.startswith("_") or a.private:
                 current.append(f"{name}:{i}")
     flush()
+    return 0
+
+
+CARD_HEAD = re.compile(r"^#### ([A-Z]+\d*-\d+)\b")
+
+
+def card_id(arg: str) -> str:
+    """Normalise 's5-2' / 'S5-02' to 'S5-02'."""
+    m = re.fullmatch(r"([A-Za-z]+\d*)-(\d+)", arg.strip())
+    return f"{m.group(1).upper()}-{int(m.group(2)):02d}" if m else arg.strip()
+
+
+def cmd_card(a: argparse.Namespace) -> int:
+    """Print one roadmap card: its `#### ID` heading up to the next heading of level 1-4."""
+    lines = (ROOT / "ROADMAP.md").read_text(encoding="utf-8").split("\n")
+    want = card_id(a.id)
+    ids = [m.group(1) for m in map(CARD_HEAD.match, lines) if m]
+    start = next((i for i, l in enumerate(lines) if (m := CARD_HEAD.match(l)) and m.group(1) == want), None)
+    if start is None:
+        print(f"no card {want} in ROADMAP.md. Valid IDs: {' '.join(ids)}", file=sys.stderr)
+        return 1
+    end = next((i for i in range(start + 1, len(lines)) if re.match(r"^#{1,4} ", lines[i])), len(lines))
+    while end > start + 1 and lines[end - 1].strip() in ("", "---"):
+        end -= 1
+    print(f"ROADMAP.md:{start + 1}-{end}", file=sys.stderr)
+    print("\n".join(lines[start:end]))
     return 0
 
 
@@ -488,6 +556,9 @@ def main() -> int:
     m.add_argument("-v", "--verbose", action="store_true", help="one line per declaration")
     m.add_argument("--private", action="store_true", help="also list _private names")
     m.set_defaults(fn=cmd_map)
+    c = sub.add_parser("card", help="print one ROADMAP.md card, e.g. S5-02")
+    c.add_argument("id")
+    c.set_defaults(fn=cmd_card)
     r = sub.add_parser("grep", help="git grep code, skipping data blobs, lines cut")
     r.add_argument("pattern")
     r.add_argument("paths", nargs="*")

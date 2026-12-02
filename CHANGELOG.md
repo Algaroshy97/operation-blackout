@@ -4,6 +4,11 @@ Recent changes verified against the repository's commit history and diffs, newes
 first. This is not a complete release archive. Commit titles are historical labels,
 not proof of deployment status, device support or measured frame-rate improvements.
 
+## Developer workflow — roadmap cards and capped outlines
+
+- No gameplay change. `python3 scripts/dev.py card S5-NN` prints exactly one ROADMAP.md card (~2 KB instead of reading 25 KB ranges); an unknown ID exits non-zero and lists the valid IDs.
+- The compact `dev.py map` output is capped at 6 KB. Long JS outlines fall back to section headings with name counts, and anything still too long ends with a `--verbose`/`grep` hint. `--verbose` stays uncapped.
+
 ## Gameplay — Per-class weapon feel (S5-02)
 
 - The M870, M249, and M1911 have distinct muzzle effects, kick, bloom, damage falloff, headshot bonuses, and casings. Low-ammo cues scale with magazine size without repeating on nearly every small-magazine shot. Recoil patterns and penetration are unchanged.
