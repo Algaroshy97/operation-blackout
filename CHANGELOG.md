@@ -4,6 +4,10 @@ Recent changes verified against the repository's commit history and diffs, newes
 first. This is not a complete release archive. Commit titles are historical labels,
 not proof of deployment status, device support or measured frame-rate improvements.
 
+## Gameplay — Camera-relative spread (S5-01)
+
+- Hitscan spread now uses the aim direction's right and up axes, so turning or pitching the camera no longer changes the accuracy cone. Weapon spread values, pellet tuning, and bloom are unchanged.
+
 ## Docs — Stage 5 gameplay plan
 
 - No gameplay change. Add the 2026-12-02 hands-on gameplay audit (`docs/audits/2026-12-02-gameplay.md`) and a Stage 5 section in `ROADMAP.md`: delivery rules for agents and 18 task cards (`S5-01`…`S5-18`) with evidence, files, tests, acceptance, size and dependencies. Mark `AUDIT_AND_ROADMAP.md` and `COD_ROADMAP.md` as history and point `AGENTS.md` at Stage 5.
