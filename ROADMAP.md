@@ -96,7 +96,7 @@ before merge (rule 6).
 - **Size:** S. **Depends on:** none. **Probe:** no.
 
 #### S5-02 Per-class weapon feel (and low-ammo cue)
-- [ ] Status: open
+- [x] Status: implemented in PR #33
 - **Goal:** the shotgun, LMG and pistol get their own flash, kick, light, casing,
   falloff, headshot multiplier, bloom and low-ammo cue. Today they inherit them
   from `type`. This card covers audit findings M1 and m2.
