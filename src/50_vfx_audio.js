@@ -158,8 +158,10 @@ function getDustMesh() {
   m.userData.vfx = true; m.visible = true;
   return m;
 }
-function getCasingMesh() {
+const shotgunShellMat = new THREE.MeshStandardMaterial({ color: 0xa62d22, roughness: 0.65, metalness: 0.12 });
+function getCasingMesh(feelKey) {
   const m = casingPool.length > 0 ? casingPool.pop() : new THREE.Mesh(casingGeo, casingMat);
+  m.material = feelKey === 'SG' ? shotgunShellMat : casingMat;
   m.userData.vfx = true; m.visible = true;
   return m;
 }
@@ -306,9 +308,9 @@ const _casingVelOut = { x: 0, y: 0, z: 0 };
 const _casingPhysOut = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, spinX: 0, spinY: 0, spinZ: 0, rest: false, bounced: false };
 const _casingRotOut = { rotX: 0, rotY: 0, rotZ: 0 };
 
-function getCasingRecord(m, vx, vy, vz, sx, sy, sz, weaponType) {
+function getCasingRecord(m, vx, vy, vz, sx, sy, sz, feelKey) {
   const r = casingRecPool.length > 0 ? casingRecPool.pop() : {
-    m: null, v: new THREE.Vector3(), spin: new THREE.Vector3(), life: 0, rest: false, ry: 0, weaponType: ''
+    m: null, v: new THREE.Vector3(), spin: new THREE.Vector3(), life: 0, rest: false, ry: 0, feelKey: ''
   };
   r.m = m;
   r.v.set(vx, vy, vz);
@@ -316,7 +318,7 @@ function getCasingRecord(m, vx, vy, vz, sx, sy, sz, weaponType) {
   r.life = CORE.CASING_LIFETIME;
   r.rest = false;
   r.ry = 0;
-  r.weaponType = weaponType || '';
+  r.feelKey = feelKey || '';
   return r;
 }
 
@@ -339,15 +341,15 @@ function clearCasings() {
   casings.length = 0;
 }
 
-function spawnCasing(camPos, camQ, weaponType) {
+function spawnCasing(camPos, camQ, feelKey) {
   if (casings.length >= CORE.CASING_MAX) {
     const old = casings.shift();
     releaseCasingRecord(old);
   }
-  const m = getCasingMesh();
+  const m = getCasingMesh(feelKey);
   m.position.copy(camPos);
   const cal = (typeof CORE !== 'undefined' && typeof CORE.casingCaliberScale === 'function')
-    ? CORE.casingCaliberScale(weaponType) : 1;
+    ? CORE.casingCaliberScale(feelKey) : 1;
   m.scale.set(cal, cal, cal);
   _casingRight.set(1, 0, 0).applyQuaternion(camQ);
   _casingUp.set(0, 1, 0).applyQuaternion(camQ);
@@ -355,11 +357,11 @@ function spawnCasing(camPos, camQ, weaponType) {
   m.position.addScaledVector(_casingRight, 0.25).addScaledVector(_casingUp, -0.15);
   m.position.addScaledVector(_casingFwd, 0.3);
   const imp = (typeof CORE !== 'undefined' && typeof CORE.casingEjectImpulse === 'function')
-    ? CORE.casingEjectImpulse(weaponType) : 1;
+    ? CORE.casingEjectImpulse(feelKey) : 1;
   const vel = CORE.casingEjectVelocity(_casingRight.x, _casingRight.y, _casingRight.z, Math.random(), Math.random(), imp, _casingVelOut);
   const sx = Math.random() * 14 - 7, sy = Math.random() * 14 - 7, sz = Math.random() * 14 - 7;
   scene.add(m);
-  casings.push(getCasingRecord(m, vel.x, vel.y, vel.z, sx, sy, sz, weaponType));
+  casings.push(getCasingRecord(m, vel.x, vel.y, vel.z, sx, sy, sz, feelKey));
 }
 
 function updateCasings(dt) {
@@ -374,7 +376,7 @@ function updateCasings(dt) {
     // Smooth visual despawn: shrink in final 0.35s to eliminate abrupt pop-out
     if (c.life < CORE.CASING_FADE_DURATION) {
       const cal = (typeof CORE !== 'undefined' && typeof CORE.casingCaliberScale === 'function')
-        ? CORE.casingCaliberScale(c.weaponType) : 1;
+        ? CORE.casingCaliberScale(c.feelKey) : 1;
       c.m.scale.setScalar(CORE.casingScale(c.life, CORE.CASING_LIFETIME, CORE.CASING_FADE_DURATION, cal));
     }
     if (!c.rest) {
@@ -394,7 +396,7 @@ function updateCasings(dt) {
       if (p.bounced) {
         const now = performance.now();
         if (now - casingSndT > CORE.CASING_SND_GAP * 1000) {
-          playSound(CORE.casingBounceSound(c.weaponType));
+          playSound(CORE.casingBounceSound(c.feelKey));
           casingSndT = now;
         }
       }

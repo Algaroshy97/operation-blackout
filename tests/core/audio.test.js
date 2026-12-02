@@ -4,6 +4,18 @@
 // Run alone: node --test tests/core/audio.test.js
 const { test, assert, CORE, settle } = require('./_shared');
 
+test('S5-02: ratio gates low-ammo cues without nagging through the whole magazine', () => {
+  const cues = (mag, key) => Array.from({ length: mag }, (_, i) => mag - 1 - i)
+    .filter(ammo => CORE.lowAmmoSound(ammo, mag, key) === 'low_ammo');
+  assert.deepStrictEqual(cues(6, 'SG'), [2]);
+  assert.deepStrictEqual(cues(8, 'PST'), [2, 1]);
+  assert.strictEqual(cues(30, 'AR').length, 5);
+  assert.deepStrictEqual(cues(100, 'LMG'), [Math.ceil(100 * CORE.AMMO_LOW_RATIO)]);
+  assert.deepStrictEqual(cues(8, 'AR'), [2, 1]);
+  assert.strictEqual(CORE.lowAmmoSound(0, 6, 'SG'), null);
+  assert.strictEqual(CORE.lowAmmoSound(1, 0, 'PST'), null);
+});
+
 // ---------------------------------------------------------------- GAP-07
 test('combat intensity is silent out of combat and rises with pressure', () => {
   assert.strictEqual(CORE.combatIntensity({ inCombat: false, aliveEnemies: 9 }), 0,
@@ -584,11 +596,11 @@ test('tactical battlefield and weapon audio polish rules (v113 audio polish)', (
   assert.strictEqual(CORE.isLowAmmo(5, 'AR'), true);
   assert.strictEqual(CORE.isLowAmmo(6, 'AR'), false);
 
-  assert.strictEqual(CORE.lowAmmoSound(1, 'SR'), 'low_ammo');
-  assert.strictEqual(CORE.lowAmmoSound(2, 'SR'), null);
-  assert.strictEqual(CORE.lowAmmoSound(0, 'SR'), null);
-  assert.strictEqual(CORE.lowAmmoSound(5, 'AR'), 'low_ammo');
-  assert.strictEqual(CORE.lowAmmoSound(10, 'AR'), null);
+  assert.strictEqual(CORE.lowAmmoSound(1, 5, 'SR'), 'low_ammo');
+  assert.strictEqual(CORE.lowAmmoSound(2, 5, 'SR'), null);
+  assert.strictEqual(CORE.lowAmmoSound(0, 5, 'SR'), null);
+  assert.strictEqual(CORE.lowAmmoSound(5, 30, 'AR'), 'low_ammo');
+  assert.strictEqual(CORE.lowAmmoSound(10, 30, 'AR'), null);
 
   // 6) Empty reload vs tactical reload rules
   assert.strictEqual(CORE.isEmptyReload(0), true);

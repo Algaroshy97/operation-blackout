@@ -3384,10 +3384,10 @@ def run_gameplay(args, checks, console_errors):
                             CORE.isLowAmmo(5, 'AR') === true &&
                             CORE.isLowAmmo(6, 'AR') === false;
 
-            const lowSndOk = CORE.lowAmmoSound(1, 'SR') === 'low_ammo' &&
-                             CORE.lowAmmoSound(2, 'SR') === null &&
-                             CORE.lowAmmoSound(5, 'AR') === 'low_ammo' &&
-                             CORE.lowAmmoSound(10, 'AR') === null;
+            const lowSndOk = CORE.lowAmmoSound(1, 5, 'SR') === 'low_ammo' &&
+                             CORE.lowAmmoSound(2, 5, 'SR') === null &&
+                             CORE.lowAmmoSound(5, 30, 'AR') === 'low_ammo' &&
+                             CORE.lowAmmoSound(10, 30, 'AR') === null;
 
             const emptyRelOk = CORE.isEmptyReload(0) === true &&
                                CORE.isEmptyReload(10) === false;
