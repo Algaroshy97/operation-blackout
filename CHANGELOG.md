@@ -4,6 +4,10 @@ Recent changes verified against the repository's commit history and diffs, newes
 first. This is not a complete release archive. Commit titles are historical labels,
 not proof of deployment status, device support or measured frame-rate improvements.
 
+## Mobile — Phone-landscape HUD (S5-04)
+
+- On short touch landscapes, score, credits and streaks sit in separate rows beneath Pause. Credits only appear in Survival in that layout, and the wave countdown clears the compass and hostile count. Desktop HUD positions are unchanged.
+
 ## Release tooling — stop tracking here.now publish state
 
 - No gameplay change. `.herenow/state.json` is rewritten by every publish, so tracking it left the live tree dirty and made the next `gate.sh publish` refuse to run. It is now gitignored and kept only locally; the publisher still targets the canonical slug.

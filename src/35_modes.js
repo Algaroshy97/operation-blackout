@@ -65,13 +65,12 @@ function updateMatchHud(mode) {
   const waveHud = (typeof $id === 'function') ? $id('wave-hud') : document.getElementById('wave-hud');
   if (!matchHud) return;
   const view = matchHudView(mode);
+  if (waveHud) waveHud.hidden = !!view;
   if (!view) {
     matchHud.style.display = 'none';
-    if (waveHud) waveHud.style.display = '';
     return;
   }
   matchHud.style.display = 'block';
-  if (waveHud) waveHud.style.display = 'none';
   const timerEl = (typeof $id === 'function') ? $id('match-timer') : document.getElementById('match-timer');
   const fScoreEl = (typeof $id === 'function') ? $id('match-score-friendly') : document.getElementById('match-score-friendly');
   const eScoreEl = (typeof $id === 'function') ? $id('match-score-enemy') : document.getElementById('match-score-enemy');
