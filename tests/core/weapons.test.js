@@ -31,6 +31,45 @@ test('BUG-07: falloff is monotonically non-increasing', () => {
 // Phase 9 — gunfeel
 // ============================================================================
 
+test('S5-01: ballistic spread stays symmetric across camera headings and pitch', () => {
+  const spread = 0.02, count = 2000, out = {};
+  const dot = (a, b) => a.x * b[0] + a.y * b[1] + a.z * b[2];
+  let baseline;
+  for (const [label, yaw, pitch] of [
+    ['N', 0, 0], ['E', Math.PI / 2, 0], ['S', Math.PI, 0],
+    ['W', -Math.PI / 2, 0], ['NE', Math.PI / 4, 0],
+    ['up 60°', Math.PI / 4, Math.PI / 3], ['down 60°', Math.PI / 4, -Math.PI / 3],
+    ['straight up', 0, Math.PI / 2], ['straight down', 0, -Math.PI / 2],
+  ]) {
+    const sy = Math.sin(yaw), cy = Math.cos(yaw), sp = Math.sin(pitch), cp = Math.cos(pitch);
+    const forward = [sy * cp, sp, -cy * cp];
+    const right = [cy, 0, sy], up = [-sy * sp, cp, cy * sp];
+    let state = 501, radial = 0, horizontal = 0, vertical = 0;
+    const random = () => (state = (Math.imul(1664525, state) + 1013904223) >>> 0) / 2 ** 32;
+    for (let i = 0; i < count; i++) {
+      CORE.ballisticSpreadVector(...forward, spread, random(), random(), random(), out);
+      const f = dot(out, forward), r = dot(out, right), u = dot(out, up);
+      radial += Math.atan2(Math.hypot(r, u), f);
+      horizontal += Math.atan2(Math.abs(r), f);
+      vertical += Math.atan2(Math.abs(u), f);
+      assert.ok(Math.abs(Math.hypot(out.x, out.y, out.z) - 1) < 1e-12, label);
+    }
+    const mean = radial / count;
+    if (baseline === undefined) {
+      assert.ok(mean > spread / 2 && mean < spread, 'spread remains nonzero and on scale');
+      baseline = mean;
+    }
+    assert.ok(Math.abs(mean / baseline - 1) <= 0.05, `${label}: mean ${mean} vs ${baseline}`);
+    assert.ok(Math.abs(horizontal / vertical - 1) <= 0.10, `${label}: uneven horizontal/vertical spread`);
+  }
+});
+
+test('S5-01: the legacy longitudinal random sample no longer affects a shot', () => {
+  const low = CORE.ballisticSpreadVector(0, 0, -1, 0.02, 1, 0.75, 0);
+  const high = CORE.ballisticSpreadVector(0, 0, -1, 0.02, 1, 0.75, 1);
+  assert.deepStrictEqual(low, high);
+});
+
 // ---- Recoil patterns (GUN-01) ----
 // The point of a pattern is that it can be LEARNED. The shipped model was
 // zero-mean random horizontally, so these tests would have been impossible to

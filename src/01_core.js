@@ -7117,14 +7117,26 @@ const CORE = (function () {
   }
 
   // ---- Ballistic spread, aim assist dynamics, enemy AI state kinetics, mantle & grenade loft balance rules (v110 balance tuning) ----
+  // SPREAD_LONGITUDINAL_SCALE is a legacy export; shot spread no longer uses it.
   const SPREAD_LONGITUDINAL_SCALE = 0.3, AIM_ASSIST_HEAD_THRESHOLD = 0.55, AIM_ASSIST_HEAD_PRIORITY = 1.8, AIM_ASSIST_PULL_WEIGHT = 0.25, AIM_ASSIST_TRACK_RATE = 3.5, AIM_ASSIST_CHEST_OFFSET = 1.0, AIM_ASSIST_HEAD_OFFSET = 1.68, BULLET_MAGNET_Y_OFFSET = 1.1;
   const ENEMY_SPAWN_DURATION = 0.5, ENEMY_STRAFE_MAX_T = 6.0, GRENADIER_STRAFE_RANGE = 34, GRENADIER_STRAFE_DURATION = 2.5, RIFLEMAN_STRAFE_DURATION = 2.0, RIFLEMAN_LOS_RETRY_DELAY = 0.4, FLANK_STEER_WEIGHT = 0.45, ENEMY_OVERLAP_MIN_DIST = 0.05, ENEMY_SHOT_CHEST_Y_OFFSET = 0.2;
   const MANTLE_DURATION = 0.35, MANTLE_COYOTE_GRACE = 0.12, GRENADE_PITCH_LOFT = 0.45, GRENADE_COOLDOWN = 0.8, TACTICAL_SPEED_MUL = 1.15, PLAYER_FLASH_SELF_MUL = 0.6;
 
   function ballisticSpreadVector(dirX, dirY, dirZ, spread, randX, randY, randZ, out) {
     const o = out || { x: 0, y: 0, z: 0 }, s = _isNum(spread) ? Math.max(0, spread) : 0;
-    const x = (_isNum(dirX) ? dirX : 0) + ((_isNum(randX) ? randX : 0.5) - 0.5) * 2 * s, y = (_isNum(dirY) ? dirY : 0) + ((_isNum(randY) ? randY : 0.5) - 0.5) * 2 * s;
-    const z = (_isNum(dirZ) ? dirZ : -1) + ((_isNum(randZ) ? randZ : 0.5) - 0.5) * 2 * s * SPREAD_LONGITUDINAL_SCALE, l = Math.hypot(x, y, z) || 1;
+    let fx = _isNum(dirX) ? dirX : 0, fy = _isNum(dirY) ? dirY : 0, fz = _isNum(dirZ) ? dirZ : -1;
+    const forwardLen = Math.hypot(fx, fy, fz);
+    if (forwardLen) { fx /= forwardLen; fy /= forwardLen; fz /= forwardLen; }
+    else fz = -1;
+
+    // right = forward × worldUp; use world X when aiming at either pole.
+    const flatLen = Math.hypot(fx, fz);
+    const rx = flatLen > 1e-8 ? -fz / flatLen : 1, rz = flatLen > 1e-8 ? fx / flatLen : 0;
+    // up = right × forward. Keep randZ in the signature but ignore it.
+    const h = ((_isNum(randX) ? randX : 0.5) - 0.5) * 2 * s;
+    const v = ((_isNum(randY) ? randY : 0.5) - 0.5) * 2 * s;
+    const x = fx + rx * h - rz * fy * v, y = fy + (rz * fx - rx * fz) * v;
+    const z = fz + rz * h + rx * fy * v, l = Math.hypot(x, y, z);
     o.x = x / l; o.y = y / l; o.z = z / l; return o;
   }
   function bulletPenetrationPower(weaponType, weaponPenModifier) {
