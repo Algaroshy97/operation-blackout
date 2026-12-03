@@ -284,7 +284,7 @@ before merge (rule 6).
 - **Size:** S. **Depends on:** none. **Probe:** no.
 
 #### S5-09 Killfeed overlaps the minimap
-- [ ] Status: open
+- [x] Status: implemented in PR #43
 - **Goal:** killfeed lines never draw over the minimap.
 - **Evidence:** at 1280×720, multi-kill lines print across the minimap circle. CSS is
   at `src/00_head.html:147` (`#minimap`), `:184` (`.killfeed-item`) and `:405`

@@ -4,6 +4,10 @@ Recent changes verified against the repository's commit history and diffs, newes
 first. This is not a complete release archive. Commit titles are historical labels,
 not proof of deployment status, device support or measured frame-rate improvements.
 
+## S5-09 — killfeed layout
+
+- Killfeed entries sit below the minimap with an 8 px gap and mirror with the left-handed touch layout.
+
 ## S5-08 — fixed-step box-man ragdolls
 
 - Box-man ragdolls now use 60 Hz physics steps so falls and resting poses stay consistent across render rates.
