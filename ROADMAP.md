@@ -208,7 +208,7 @@ before merge (rule 6).
 - **Size:** S. **Depends on:** none. **Probe:** yes.
 
 #### S5-05 Silent objective sound cues
-- [ ] Status: open
+- [x] Status: done in d6792dd (pushed directly to master by the fallback model; reviewed and the full lane run afterwards, this PR adds the paperwork)
 - **Goal:** intel pickup and charge planted make a sound.
 - **Evidence:**
   - `src/60_hud_waves.js:1080` plays `'ammo_pickup'` and `:1130` plays

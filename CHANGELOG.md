@@ -4,6 +4,10 @@ Recent changes verified against the repository's commit history and diffs, newes
 first. This is not a complete release archive. Commit titles are historical labels,
 not proof of deployment status, device support or measured frame-rate improvements.
 
+## S5-05 — objective sound cues
+
+- Intel pickup now plays `pickup_ammo` and a planted charge plays `objective_complete`; both used to call recipes that don't exist (`ammo_pickup`, `grenade_bounce`), so they were silent. A new test in `tests/core/audio.test.js` fails if any literal `playSound`/`playSound3D` name in `src/` is not a `SOUND_RECIPES` key. Landed as d6792dd without a PR; reviewed and fully tested afterwards.
+
 ## Mobile — Phone-landscape HUD (S5-04)
 
 - On short touch landscapes, score, credits and streaks sit in separate rows beneath Pause. Credits only appear in Survival in that layout, and the wave countdown clears the compass and hostile count. Desktop HUD positions are unchanged.
