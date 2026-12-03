@@ -32,6 +32,45 @@ function loadGame(...files) {
   return run;
 }
 
+test('S5-06: a shotgun round beyond its falloff reaches enemies, cover and the tracer endpoint', () => {
+  const run = loadGame('src/30_weapons.js');
+  run(`
+    const camera = new THREE.PerspectiveCamera(), player = { team: 'player' };
+    CFG.ai = { headshotMul: 1.8 };
+    const w = { type: 'AR', cls: 'SG', dmg: 16, range: 32, penetration: 0 };
+    const meshAt = z => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshBasicMaterial());
+      mesh.position.z = z;
+      mesh.updateMatrixWorld(true);
+      return mesh;
+    };
+    const body = meshAt(-49), wall = meshAt(-41);
+    const target = { pos: body.position, team: 'enemy', parts: { group: body } };
+    body.userData.enemyRef = target;
+    let cover = false, impact, tracerEnd, damage;
+    function worldRayTargets(origin, dir, far) { return cover && far >= 40 ? [wall] : []; }
+    function damageEnemy(en, amount) { damage = amount; }
+    function spawnImpact(point) { impact = point.z; }
+    function spawnDecal() {}
+    function spawnTracer(from, to) { tracerEnd = to.z; }
+    function round() { return traceRound(w, 0, false, 'SG').enemy; }
+    enemies.push(target);
+  `);
+  assert.equal(run('round()'), true, 'enemy hit beyond 32 m');
+  assert.equal(run('damage'), 4, 'shotgun retains its 25% floor');
+  assert.equal(run('tracerEnd'), -48, 'enemy hit sets the endpoint');
+  run(`cover = true; damage = undefined;
+    colliders.push({ min: {x:-1,y:-1,z:-42}, max: {x:1,y:1,z:-40}, mat: 'concrete' });`);
+  assert.equal(run('round()'), false, 'cover beyond 32 m still blocks the round');
+  assert.equal(run('damage'), undefined);
+  assert.equal(run('impact'), -40, 'a long miss hits the wall');
+  assert.equal(run('tracerEnd'), -40, 'tracer ends at the wall');
+  run('cover = false; enemies.length = 0; colliders.length = 0; impact = undefined;');
+  assert.equal(run('round()'), false);
+  assert.equal(run('impact'), undefined, 'an open-air miss has no impact');
+  assert.equal(run('tracerEnd'), -150, 'open-air tracer reaches the trace limit');
+});
+
 test('released crouch edge starts a longer steerable slide that finishes crouched', () => {
   const run = loadGame('src/20_player.js');
   run(`let adsAmount = 0;
