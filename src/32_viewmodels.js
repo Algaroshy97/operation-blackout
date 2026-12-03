@@ -619,6 +619,12 @@ function buildGunModel(g, P, type, att) {
   P.muzzle = new THREE.Object3D();
   P.muzzle.position.set(0, tune.muzzleY, tune.muzzleZ);
   g.add(P.muzzle);
+  // Anchor to the right side of each receiver, matching modeled ports where present.
+  P.eject = new THREE.Object3D();
+  P.eject.position.set(...({ SMG: [0.029, 0.035, -0.05], SR: [0.026, 0.036, -0.05],
+    SG: [0.032, 0.034, -0.06], LMG: [0.033, 0.03, -0.08], PST: [0.016, 0.046, -0.13] }[type]
+    || [0.034, 0.03, -0.05]));
+  g.add(P.eject);
   if (!knifeGroup) buildKnife();
   return tune;
 }
@@ -810,12 +816,23 @@ function poseMeleeKnife() {
   knifeGroup.rotation.set(_vmKnifeOut.rotX, _vmKnifeOut.rotY, _vmKnifeOut.rotZ);
 }
 
+function viewmodelPointInWorldCamera(anchor, out) {
+  anchor.getWorldPosition(out);
+  const k = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / Math.tan(THREE.MathUtils.degToRad(gunCamera.fov) / 2);
+  out.x *= k; out.y *= k;
+  return out;
+}
+
 function muzzleWorldPos(out) {
   if (!gunParts.muzzle || !gunGroup) return out.copy(camera.position);
-  gunGroup.updateMatrixWorld(true);
-  gunParts.muzzle.getWorldPosition(_mzV);
-  const k = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / Math.tan(THREE.MathUtils.degToRad(gunCamera.fov) / 2);
-  _mzV.x *= k; _mzV.y *= k;
+  viewmodelPointInWorldCamera(gunParts.muzzle, _mzV);
   camera.updateMatrixWorld();
   return out.copy(_mzV).applyMatrix4(camera.matrixWorld);
+}
+
+function ejectWorldPos(out, camPos, camQ) {
+  if (gunGroup && gunParts.eject) viewmodelPointInWorldCamera(gunParts.eject, out);
+  else out.set(0.15, -0.1, -0.3);
+  CORE.casingSpawnOffset(out.x, out.y, out.z, out);
+  return out.applyQuaternion(camQ).add(camPos);
 }

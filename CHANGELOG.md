@@ -4,6 +4,10 @@ Recent changes verified against the repository's commit history and diffs, newes
 first. This is not a complete release archive. Commit titles are historical labels,
 not proof of deployment status, device support or measured frame-rate improvements.
 
+## S5-07 — casing ejection glow
+
+- Casings now spawn along the viewmodel's ejection-port sightline at least 0.7 m from the camera. Brass and shotgun shells stay below the HDR bloom threshold.
+
 ## Docs: Stage 5 cards ship live
 
 - No gameplay change. Stage 5 rule 7 now finishes each card with `scripts/gate.sh publish <PR>` instead of `gate.sh merge <PR>`, so a merged card is also published and verified live. S5-06 had merged without going live.

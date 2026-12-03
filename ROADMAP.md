@@ -246,7 +246,7 @@ before merge (rule 6).
 - **Size:** XS. **Depends on:** none (better after S5-02). **Probe:** no.
 
 #### S5-07 Casing glow blob near the eye
-- [ ] Status: open
+- [x] Status: fixed in PR #41.
 - **Goal:** casings leave from the viewmodel's ejection port, without a bloom blob.
 - **Evidence:**
   - `src/50_vfx_audio.js:342-360` spawns casings in the world scene at camera +0.25

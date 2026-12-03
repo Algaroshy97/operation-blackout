@@ -4,6 +4,18 @@
 // Run alone: node --test tests/core/vfx_hud_perf.test.js
 const { test, assert, CORE, box, settle, nodeYs, M4, ragBox } = require('./_shared');
 
+test('S5-07: casing offsets keep the port ray when safe and constrain unsafe poses', () => {
+  const out = {};
+  assert.equal(CORE.casingSpawnOffset(0.15, -0.1, -0.3, out), out);
+  assert.ok(Math.abs(out.x / -out.z - 0.5) < 1e-12);
+  assert.ok(Math.abs(out.y / -out.z + 1 / 3) < 1e-12);
+  assert.deepEqual(CORE.casingSpawnOffset(0.3, -0.1, -0.8), { x: 0.3, y: -0.1, z: -0.8 });
+  for (const port of [[0.15, -0.1, -0.3], [0, 0, 0], [-1, 2, -0.1], [2, -2, -0.1], [0.1, 0, 0.2]]) {
+    const { x, y, z } = CORE.casingSpawnOffset(...port);
+    assert.ok(z < 0 && Math.hypot(x, y, z) >= 0.7);
+    assert.ok(x >= 0.03 * -z - 1e-12 && x <= 0.85 * -z + 1e-12 && Math.abs(y) <= 0.65 * -z + 1e-12);
+  }
+});
 
 // ---- Shadow budget -----------------------------------------------------------
 // Each casting enemy is drawn twice (colour pass + shadow pass), so at a wave-15

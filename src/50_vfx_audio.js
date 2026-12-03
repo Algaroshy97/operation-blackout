@@ -13,7 +13,8 @@ const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffaa33 });
 const bloodGeo = new THREE.SphereGeometry(0.05, 5, 4);
 const bloodMat = new THREE.MeshBasicMaterial({ color: 0xa11212 });
 const casingGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.03, 6);
-const casingMat = new THREE.MeshStandardMaterial({ color: 0xd9a94a, roughness: 0.35, metalness: 0.85 });
+// Flat sub-threshold colors keep HDR lights from blowing out near-camera casings.
+const casingMat = new THREE.MeshBasicMaterial({ color: 0xb28a39 });
 // casings are 3 cm and there can be 24 of them; never worth a shadow-pass draw
 const dustGeo = new THREE.SphereGeometry(0.14, 6, 5);
 const dustMat = new THREE.MeshBasicMaterial({ color: 0xb9a98c, transparent: true, opacity: 0.5 });
@@ -158,7 +159,7 @@ function getDustMesh() {
   m.userData.vfx = true; m.visible = true;
   return m;
 }
-const shotgunShellMat = new THREE.MeshStandardMaterial({ color: 0xa62d22, roughness: 0.65, metalness: 0.12 });
+const shotgunShellMat = new THREE.MeshBasicMaterial({ color: 0xa62d22 });
 function getCasingMesh(feelKey) {
   const m = casingPool.length > 0 ? casingPool.pop() : new THREE.Mesh(casingGeo, casingMat);
   m.material = feelKey === 'SG' ? shotgunShellMat : casingMat;
@@ -302,8 +303,6 @@ let casingSndT = 0;
 const casings = [];
 const casingRecPool = [];
 const _casingRight = new THREE.Vector3();
-const _casingUp = new THREE.Vector3();
-const _casingFwd = new THREE.Vector3();
 const _casingVelOut = { x: 0, y: 0, z: 0 };
 const _casingPhysOut = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, spinX: 0, spinY: 0, spinZ: 0, rest: false, bounced: false };
 const _casingRotOut = { rotX: 0, rotY: 0, rotZ: 0 };
@@ -347,15 +346,11 @@ function spawnCasing(camPos, camQ, feelKey) {
     releaseCasingRecord(old);
   }
   const m = getCasingMesh(feelKey);
-  m.position.copy(camPos);
+  ejectWorldPos(m.position, camPos, camQ);
   const cal = (typeof CORE !== 'undefined' && typeof CORE.casingCaliberScale === 'function')
     ? CORE.casingCaliberScale(feelKey) : 1;
   m.scale.set(cal, cal, cal);
   _casingRight.set(1, 0, 0).applyQuaternion(camQ);
-  _casingUp.set(0, 1, 0).applyQuaternion(camQ);
-  _casingFwd.set(0, 0, -1).applyQuaternion(camQ);
-  m.position.addScaledVector(_casingRight, 0.25).addScaledVector(_casingUp, -0.15);
-  m.position.addScaledVector(_casingFwd, 0.3);
   const imp = (typeof CORE !== 'undefined' && typeof CORE.casingEjectImpulse === 'function')
     ? CORE.casingEjectImpulse(feelKey) : 1;
   const vel = CORE.casingEjectVelocity(_casingRight.x, _casingRight.y, _casingRight.z, Math.random(), Math.random(), imp, _casingVelOut);
