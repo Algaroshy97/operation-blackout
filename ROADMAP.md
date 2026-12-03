@@ -226,7 +226,7 @@ before merge (rule 6).
 - **Size:** XS. **Depends on:** none. **Probe:** no.
 
 #### S5-06 Remove the range cliff
-- [ ] Status: open
+- [x] Status: done in #39
 - **Goal:** rounds past `w.range` still hit at reduced damage, instead of vanishing.
 - **Evidence:**
   - `src/30_weapons.js:492` sets `raycaster.far = w.range`.
