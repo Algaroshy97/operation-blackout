@@ -90,7 +90,7 @@ canvas.addEventListener('mousedown', function (e) {
     if (e.button === 2 && typeof cancelAirstrikeTargeting === 'function') cancelAirstrikeTargeting(false);
     return;
   }
-  if (!pointerLocked) { canvas.requestPointerLock(); return; }
+  if (!pointerLocked) { requestLockSafe(); return; }
   if (e.button === 0) mouse1Down = true;
   if (e.button === 2) keys['Mouse2'] = true;
 });
@@ -140,9 +140,11 @@ canvas.addEventListener('wheel', function (e) {
 
 document.addEventListener('pointerlockchange', function () {
   pointerLocked = document.pointerLockElement === canvas;
+  if (pointerLocked) $id('pointer-lock-hint').hidden = true;
   if (!pointerLocked && started && !paused && !player.dead && !gameEnded &&
       !(typeof isAirstrikeTargeting === 'function' && isAirstrikeTargeting())) pauseGame();
 });
+document.addEventListener('pointerlockerror', function () { showPointerLockHint(); });
 const MAX_MOUSE_EVENT_DELTA = 80; // reject pointer-lock spikes after a lost/stalled frame
 addEventListener('mousemove', function (e) {
   if (!pointerLocked || paused) return;

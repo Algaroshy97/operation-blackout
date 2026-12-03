@@ -19,6 +19,20 @@ function settlementDelta() {
   });
 }
 // ---- Flow ----
+function showPointerLockHint() {
+  if (!IS_TOUCH && started && !paused && !gameEnded && !player.dead && document.pointerLockElement !== canvas) {
+    $id('pointer-lock-hint').hidden = false;
+  }
+}
+function requestLockSafe() {
+  if (IS_TOUCH) return;
+  try {
+    const request = canvas.requestPointerLock();
+    if (request) request.catch(showPointerLockHint);
+  } catch (e) {
+    showPointerLockHint();
+  }
+}
 function pauseGame() {
   // A charged grenade is a committed action: throw it rather than silently
   // discarding the charge with no feedback.
@@ -40,7 +54,7 @@ function resumeGame() {
   if (started && !gameEnded && !player.dead) ensureMusicPlaying();
   if (typeof cancelGrenadeCharge === 'function') cancelGrenadeCharge();
   $id('pause-menu').style.display = 'none';
-  if (!IS_TOUCH) canvas.requestPointerLock();
+  requestLockSafe();
 }
 function killPlayer(killer) {
   if (player.dead) return;
@@ -1013,7 +1027,7 @@ function startGame(mapOverride = null) {
   document.body.classList.add('started');
   if (typeof AC !== 'undefined' && AC && typeof prerenderSounds === 'function') prerenderSounds();
   startMusic();
-  if (!IS_TOUCH) canvas.requestPointerLock();
+  requestLockSafe();
 }
 
 // Resume a saved run. Only ever written between waves, so the restored state is
@@ -1099,7 +1113,7 @@ function resumeRun() {
   }
   showWaveBanner(0);
   startMusic();
-  if (!IS_TOUCH) canvas.requestPointerLock();
+  requestLockSafe();
 }
 
 function refreshResumeButton() {
@@ -1219,7 +1233,7 @@ $id('btn-endless').addEventListener('click', function () {
   paused = false;
   showWaveBanner(0);
   ensureMusicPlaying();
-  if (!IS_TOUCH) canvas.requestPointerLock();
+  requestLockSafe();
 });
 $id('btn-settings-reset').addEventListener('click', function () { resetSettings(); buildSettingsUI(); });
 $id('btn-resume').addEventListener('click', resumeGame);
@@ -1339,9 +1353,7 @@ function restartMatch() {
   if (!audioDisabled && typeof startMusic === 'function') {
     startMusic();
   }
-  if (!IS_TOUCH && typeof canvas !== 'undefined' && canvas && typeof canvas.requestPointerLock === 'function') {
-    try { canvas.requestPointerLock(); } catch (e) {}
-  }
+  requestLockSafe();
 }
 
 function quitMatchToMenu() {

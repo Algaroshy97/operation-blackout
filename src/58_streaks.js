@@ -195,8 +195,8 @@ function cancelAirstrikeTargeting(silent) {
   if (!silent && !(typeof IS_TOUCH !== 'undefined' && IS_TOUCH) &&
       typeof started !== 'undefined' && started && !paused && !player.dead &&
       !(typeof gameEnded !== 'undefined' && gameEnded) &&
-      typeof canvas !== 'undefined' && canvas && typeof canvas.requestPointerLock === 'function') {
-    try { canvas.requestPointerLock(); } catch (e) {}
+      typeof requestLockSafe === 'function') {
+    requestLockSafe();
   }
   return true;
 }
@@ -247,8 +247,8 @@ function confirmAirstrikeMinimapPoint(localX, localY, width, height) {
   if (!(typeof IS_TOUCH !== 'undefined' && IS_TOUCH) &&
       typeof started !== 'undefined' && started && !paused && !player.dead &&
       !(typeof gameEnded !== 'undefined' && gameEnded) &&
-      typeof canvas !== 'undefined' && canvas && typeof canvas.requestPointerLock === 'function') {
-    try { canvas.requestPointerLock(); } catch (e) {}
+      typeof requestLockSafe === 'function') {
+    requestLockSafe();
   }
   return true;
 }
