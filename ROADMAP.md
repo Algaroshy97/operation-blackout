@@ -328,7 +328,7 @@ before merge (rule 6).
 - **Size:** S. **Depends on:** S5-03. **Probe:** yes (measurement).
 
 #### S5-12 Pointer-lock rejection handling
-- [ ] Status: open
+- [x] Status: implemented in PR #46
 - **Goal:** no uncaught promise errors, and a clear hint when the mouse lock is refused.
 - **Evidence:** `canvas.requestPointerLock()` is not caught at
   `src/70_main.js:43,1016,1102,1222`. The audit saw an uncaught `WrongDocumentError`.

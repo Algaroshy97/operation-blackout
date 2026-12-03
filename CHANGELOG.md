@@ -4,6 +4,10 @@ Recent changes verified against the repository's commit history and diffs, newes
 first. This is not a complete release archive. Commit titles are historical labels,
 not proof of deployment status, device support or measured frame-rate improvements.
 
+## S5-12 — pointer-lock refusal
+
+- Desktop pointer-lock refusals no longer produce unhandled rejections. The HUD shows `CLICK TO AIM` so the player can retry.
+
 ## S5-11 — Gun Game bot pace
 
 - Gun Game bots take longer to react to new targets, hit for less, and fire fast weapons at a capped rate. Bot pacing scales with difficulty without changing player weapons or ladder rules.

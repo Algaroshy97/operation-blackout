@@ -82,7 +82,7 @@ test('minimap airstrike freezes target in world coords, does not spend on cancel
       pointerLockElement: null,
       exitPointerLock() { ctx.pointerLocked = false; }
     },
-    canvas: { requestPointerLock() { ctx.pointerLocked = true; } },
+    requestLockSafe() { ctx.pointerLocked = true; },
     $id: id => elements.get(id) || null,
     scene: { add(m) { added.push(m); }, remove(m) { removed.push(m); } },
     player: { pos: { x: 0, y: 1.7, z: 0 }, yaw: 0.8, dead: false, downed: false, team: 'friendly' },

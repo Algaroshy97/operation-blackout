@@ -12,6 +12,8 @@
   html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000;font-family:'Segoe UI',Arial,sans-serif;user-select:none;-webkit-user-select:none;cursor:default}
   #game-canvas{position:absolute;top:0;left:0;width:100%;height:100%;display:block}
   .hud{position:absolute;pointer-events:none;z-index:10}
+  #pointer-lock-hint{top:calc(50% + 28px);left:50%;transform:translateX(-50%);color:#fff;background:#000b;padding:4px 8px;font-size:13px}
+  body:not(.started) #pointer-lock-hint{display:none}
   #crosshair{top:50%;left:50%;transform:translate(-50%,-50%);width:44px;height:44px;transition:opacity .12s ease-out}
   #crosshair .c-line{position:absolute;background:#eaffea;box-shadow:0 0 3px rgba(0,0,0,.9)}
   #crosshair .c-v{width:2px;height:9px;left:21px;transition:transform .08s ease-out}
@@ -547,6 +549,7 @@
   <div class="c-line c-h left"></div><div class="c-line c-h right"></div>
   <div class="hitmark"><span class="h1"></span><span class="h2"></span></div>
 </div>
+<div id="pointer-lock-hint" class="hud" hidden>CLICK TO AIM</div>
 <div id="compass" class="hud"><div id="compass-strip"><canvas id="compass-canvas" width="280" height="18"></canvas></div></div>
 <div id="minimap" class="hud"><canvas id="minimap-canvas" width="150" height="150"></canvas></div>
 <div id="airstrike-prompt" class="hud"><span id="airstrike-prompt-txt">CLICK MINIMAP FOR AIRSTRIKE</span><button id="airstrike-cancel" type="button">CANCEL</button></div>
