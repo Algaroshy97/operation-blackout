@@ -128,6 +128,28 @@ class MobileBrowserFeatureTests(unittest.TestCase):
                             self.assertEqual([boxes[s]["top"] for s in selectors[:5]], [20, 78, 134, 20, 100])
                             banner = boxes["#wave-banner"]
                             self.assertAlmostEqual((banner["top"] + banner["bottom"]) / 2, height * .26, delta=1)
+                        visible_entries = page.evaluate("""() => {
+                            hud.killfeed.replaceChildren();
+                            for (const label of ['DOUBLE KILL', 'TRIPLE KILL', 'QUAD KILL', 'FURY KILL']) {
+                                pushKillfeed(`${label} <span class="xp">+100</span>`);
+                            }
+                            // Sample visible text without waiting out the fade-in or the countdown.
+                            for (const animation of hud.killfeed.getAnimations({subtree: true})) {
+                                animation.pause();
+                                animation.currentTime = 400;
+                            }
+                            return [...hud.killfeed.children].filter(el =>
+                                el.checkVisibility({opacityProperty: true})).length;
+                        }""")
+                        self.assertEqual(visible_entries, 4)
+                        feed_boxes = self.assert_top_hud_has_no_overlap(
+                            page, active + ["#killfeed"], width, height,
+                        )
+                        feed, minimap = feed_boxes["#killfeed"], feed_boxes["#minimap"]
+                        self.assertGreaterEqual(feed["top"], minimap["bottom"] + 8)
+                        edge = "right" if layout == "left-handed" else "left"
+                        self.assertEqual(feed[edge], minimap[edge])
+                        page.evaluate("hud.killfeed.replaceChildren()")
                 if touch:
                     page.evaluate("startWave(1)")
                     page.wait_for_function("""waveNum === 1 &&
