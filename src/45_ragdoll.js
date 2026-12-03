@@ -174,7 +174,7 @@ function updateRagdolls(dt) {
       }
       continue;
     }
-    if (live) { simulating++; CORE.ragdollStep(e.rag, Math.min(dt, 1 / 45), colliders, 0); }
+    if (live) { simulating++; CORE.ragdollAdvance(e.rag, dt, colliders, 0); }
     if (e.rag && e.rag.settled && !e.rag.pooled) {
       e.rag.pooled = true;
       const n = e.rag.nodes;

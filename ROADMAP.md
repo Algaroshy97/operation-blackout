@@ -264,7 +264,7 @@ before merge (rule 6).
 - **Size:** S. **Depends on:** S5-02 (casing type per class). **Probe:** screenshot only.
 
 #### S5-08 Fixed-step box-man ragdoll
-- [ ] Status: open
+- [x] Status: done (PR #42)
 - **Goal:** box-man corpses fall the same way at 30, 60 and 144 FPS. Box-men are the
   phone default, because `enemyDetailed` is false on touch.
 - **Evidence:**

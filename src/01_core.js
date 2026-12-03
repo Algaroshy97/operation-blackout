@@ -4447,7 +4447,7 @@ const CORE = (function () {
       const a = nodes[L[0]], b = nodes[L[1]];
       links.push({ a, b, rest: dist3(a, b), k: L[2] });
     }
-    return { nodes, order, links, settled: false, t: 0 };
+    return { nodes, order, links, settled: false, t: 0, acc: 0 };
   }
 
   function dist3(a, b) {
@@ -4534,6 +4534,17 @@ const CORE = (function () {
     rag.t += dt;
     rag.settled = ragdollEnergy(rag) < 0.0006 && rag.t > 0.6;
     return rag;
+  }
+
+  // Keep Verlet damping and constraints at 60 Hz. Cap catch-up at six steps.
+  function ragdollAdvance(rag, dt, boxes, groundY) {
+    const h = 1 / 60;
+    rag.acc = Math.min(6 * h, rag.acc + dt);
+    while (!rag.settled && rag.acc + 1e-9 >= h) {
+      rag.acc = Math.max(0, rag.acc - h);
+      ragdollStep(rag, h, boxes, groundY);
+    }
+    if (rag.settled) rag.acc = 0;
   }
 
   // Ground plane plus the world AABBs, so a corpse lands ON a crate instead of
@@ -8909,7 +8920,7 @@ const CORE = (function () {
     specialWaveAt, specialKind, ELITE_FROM_WAVE, ELITE, eliteChance, rollElite,
     DISTRICTS, districtByKey, insideDistrict, spawnPointSealed, usableSpawnPoints,
     WAVE_QUEUE_CAP, waveQueueSize, RAGDOLL_NODES, RAGDOLL_LINKS, RAGDOLL_ITERATIONS,
-    makeRagdoll, ragdollStep, ragdollImpulse, ragdollCollide, ragdollEnergy, dist3,
+    makeRagdoll, ragdollStep, ragdollAdvance, ragdollImpulse, ragdollCollide, ragdollEnergy, dist3,
     FALL_SAFE_SPEED, FALL_LETHAL_SPEED, fallDamage, landingImpactSpeed,
     landingSpeedMul, MAX_RANK, xpForRank, rankForXp, rankProgress, XP_PER, runXp,
     WEAPON_UNLOCK_RANK, weaponUnlockRank, weaponUnlocked, CHALLENGES, challengeProgress,

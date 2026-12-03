@@ -119,6 +119,38 @@ test('the impulse direction decides which way the body falls', () => {
 });
 
 
+test('box ragdoll contact and settled pose agree at 30, 60 and 144 FPS', () => {
+  function simulate(fps) {
+    const rag = CORE.makeRagdoll(0, 0, 0, 0);
+    CORE.ragdollImpulse(rag, 'chest', 0.03, 0.02, 0.08);
+    const chest = rag.nodes.chest;
+    let contact = Infinity;
+    for (let frame = 1; frame <= 2 * fps; frame++) {
+      CORE.ragdollAdvance(rag, 1 / fps, [], 0);
+      if (chest.y <= chest.r + 1e-9) contact = Math.min(contact, frame / fps);
+    }
+    assert.ok(Number.isFinite(contact) && rag.settled, `${fps} FPS must hit the floor and settle`);
+    return { contact, pose: rag.order };
+  }
+  const runs = [30, 60, 144].map(simulate);
+  for (const [i, a] of runs.entries()) {
+    for (const b of runs.slice(i + 1)) {
+      assert.ok(Math.abs(a.contact - b.contact) <= 0.05);
+      for (const [j, p] of a.pose.entries()) assert.ok(CORE.dist3(p, b.pose[j]) <= 0.1);
+    }
+  }
+});
+
+test('box ragdoll accumulates short frames and bounds catch-up after a stall', () => {
+  const rag = CORE.makeRagdoll(0, 0, 0, 0);
+  CORE.ragdollAdvance(rag, 1 / 120, [], 0);
+  assert.equal(rag.t, 0);
+  CORE.ragdollAdvance(rag, 1 / 120, [], 0);
+  assert.equal(rag.t, 1 / 60);
+  CORE.ragdollAdvance(rag, 10, [], 0);
+  assert.ok(Math.abs(rag.t - 7 / 60) < 1e-9);
+});
+
 test('a harder hit throws the body further', () => {
   const light = CORE.makeRagdoll(0, 0, 0, 0);
   CORE.ragdollImpulse(light, 'chest', 0, 0.01, 0.02);

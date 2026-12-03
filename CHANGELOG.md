@@ -4,6 +4,10 @@ Recent changes verified against the repository's commit history and diffs, newes
 first. This is not a complete release archive. Commit titles are historical labels,
 not proof of deployment status, device support or measured frame-rate improvements.
 
+## S5-08 — fixed-step box-man ragdolls
+
+- Box-man ragdolls now use 60 Hz physics steps so falls and resting poses stay consistent across render rates.
+
 ## S5-07 — casing ejection glow
 
 - Casings now spawn along the viewmodel's ejection-port sightline at least 0.7 m from the camera. Brass and shotgun shells stay below the HDR bloom threshold.
