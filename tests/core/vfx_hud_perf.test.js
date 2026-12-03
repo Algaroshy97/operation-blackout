@@ -1173,6 +1173,8 @@ test('zero-alloc recoil absorption and patterns, collision relevance pruning, mo
   assert.strictEqual(CORE.hostilesRemainingLabel(0), '0 HOSTILES');
   assert.strictEqual(CORE.hostilesRemainingLabel(1), '1 HOSTILE');
   assert.strictEqual(CORE.hostilesRemainingLabel(5), '5 HOSTILES');
+  assert.strictEqual(CORE.hostilesRemainingLabel(8, true), 'NEXT WAVE · 8');
+  assert.strictEqual(CORE.hostilesRemainingLabel(8, false), '8 HOSTILES');
 
   // 7) Optics FOV and narrow screen viewmodel offset
   assert.strictEqual(CORE.gunCameraFov(0, 'AR'), 58);

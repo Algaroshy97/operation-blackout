@@ -6981,9 +6981,9 @@ const CORE = (function () {
     return n;
   }
 
-  function hostilesRemainingLabel(count) {
+  function hostilesRemainingLabel(count, intermission) {
     const n = _isNonNeg(count) ? Math.floor(count) : 0;
-    return n + ' HOSTILE' + (n === 1 ? '' : 'S');
+    return intermission ? 'NEXT WAVE · ' + n : n + ' HOSTILE' + (n === 1 ? '' : 'S');
   }
 
   function enemiesRemainingChanged(lastCount, curCount) {

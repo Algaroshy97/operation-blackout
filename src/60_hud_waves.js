@@ -1312,16 +1312,17 @@ function updateWaves(dt) {
     if (betweenWaveT <= 0) startWave(waveNum + 1);
   }
   let left = waveQueue + living;
-  // Between waves the queue is empty; show what is coming, not "0 HOSTILES".
-  if (!waveActive && left === 0) left = CORE.waveEnemyCount(waveNum + 1, CFG.wave.baseCount, CFG.wave.growth);
+  const preview = !waveActive && left === 0;
+  if (preview) left = CORE.waveEnemyCount(waveNum + 1, CFG.wave.baseCount, CFG.wave.growth);
   if (extraction) {
     _hudEnemiesLeft = -1;
-  } else if (CORE.enemiesRemainingChanged(_hudEnemiesLeft, left)) {
+  } else if (_hudWavePreview !== preview || CORE.enemiesRemainingChanged(_hudEnemiesLeft, left)) {
     _hudEnemiesLeft = CORE.syncEnemiesRemaining(left);
-    hud.enemiesLeft.textContent = CORE.hostilesRemainingLabel(left);
+    _hudWavePreview = preview;
+    hud.enemiesLeft.textContent = CORE.hostilesRemainingLabel(left, preview);
   }
 }
-let _hudEnemiesLeft = -1;
+let _hudEnemiesLeft = -1, _hudWavePreview = false;
 // Zero ammo means zero kills, which means zero drops, which means the run can
 // never recover — measured at wave 2 with a fixed-skill bot: 0 rounds, 0 pickups,
 // enemies still alive. Drop a cache directly when the player has been dry for a
