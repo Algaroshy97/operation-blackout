@@ -297,7 +297,7 @@ before merge (rule 6).
 - **Size:** XS. **Depends on:** S5-04 (shares the probe). **Probe:** yes.
 
 #### S5-10 Intermission hostile count label
-- [ ] Status: open
+- [x] Status: implemented in PR #44
 - **Goal:** the intermission does not read "WAVE 1 · 8 HOSTILES".
 - **Evidence:** `src/60_hud_waves.js:1315-1316` deliberately shows the next wave's
   count while the header still shows the cleared wave. Players read it as wrong.
