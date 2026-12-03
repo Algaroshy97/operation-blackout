@@ -4,6 +4,10 @@ Recent changes verified against the repository's commit history and diffs, newes
 first. This is not a complete release archive. Commit titles are historical labels,
 not proof of deployment status, device support or measured frame-rate improvements.
 
+## Docs: Stage 5 cards ship live
+
+- No gameplay change. Stage 5 rule 7 now finishes each card with `scripts/gate.sh publish <PR>` instead of `gate.sh merge <PR>`, so a merged card is also published and verified live. S5-06 had merged without going live.
+
 ## S5-06 — weapon range cliff
 
 - Bullets now travel at least 150 m, or twice their listed range if farther. Beyond the listed range, hits retain the weapon's existing minimum damage; cover still blocks or attenuates rounds, and tracers and impacts continue past the old cutoff.
