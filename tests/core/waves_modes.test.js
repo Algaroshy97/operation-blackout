@@ -139,6 +139,30 @@ test('difficulty presets are ordered and never zero out a multiplier', () => {
 });
 
 
+test('Gun Game bot damage and target reaction follow the selected difficulty', () => {
+  let priorDamage = 0, priorReaction = Infinity;
+  for (const key of ['very-easy', 'recruit', 'regular', 'veteran']) {
+    const preset = CORE.difficulty(key);
+    const dmg = CORE.gunGameBotDamageScale(key), delay = CORE.gunGameBotReactionDelay(key);
+    assert.ok(dmg > priorDamage && dmg < preset.dmg, `${key}: positive, ordered and below old damage`);
+    assert.ok(delay > 0 && delay < priorReaction, `${key}: positive delay, faster on harder settings`);
+    assert.equal(dmg / preset.dmg, CORE.gunGameBotDamageScale('regular'));
+    assert.equal(delay / preset.reaction, CORE.gunGameBotReactionDelay('regular'));
+    priorDamage = dmg;
+    priorReaction = delay;
+  }
+  assert.equal(CORE.gunGameBotDamageScale('unknown'), CORE.gunGameBotDamageScale('regular'));
+  assert.equal(CORE.gunGameBotReactionDelay('unknown'), CORE.gunGameBotReactionDelay('regular'));
+});
+
+test('Gun Game caps fast bot weapons without speeding up slow ones', () => {
+  assert.equal(CORE.gunGameBotShotInterval(900, 'regular'), 0.3);
+  assert.equal(CORE.gunGameBotShotInterval(60, 'regular'), 1);
+  for (const key of ['very-easy', 'recruit', 'veteran']) {
+    assert.equal(CORE.gunGameBotShotInterval(900, key), 0.3 * CORE.difficulty(key).reaction);
+  }
+});
+
 // ---------------------------------------------------------------- GAP-05
 test('endless mode keeps scaling past the victory wave instead of stopping', () => {
   const V = 15;
