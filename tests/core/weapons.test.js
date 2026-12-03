@@ -11,6 +11,18 @@ function balanceConfig() {
   return runInNewContext(source.slice(source.indexOf('const CFG ='), source.indexOf('const $id =')) + '\nCFG;');
 }
 
+test('S5-06: every configured gun traces past falloff, retaining positive floor damage', () => {
+  assert.equal(CORE.weaponTraceDistance(32), 150);
+  for (const w of balanceConfig().weapons) {
+    assert.equal(CORE.weaponTraceDistance(w.range), Math.max(w.range * 2, 150), w.name);
+    const feel = CORE.weaponFeelKey(w);
+    const floor = w.dmg * CORE.weaponFalloffParams(feel).minMul;
+    const damage = CORE.playerBulletDamage(w.dmg, false, 1, 1.5 * w.range, w.range, 1, feel);
+    assert.equal(damage, floor, w.name);
+    assert.ok(damage > 0 && damage < w.dmg, w.name);
+  }
+});
+
 function runnerBodyTtk(cfg, weapon, wave, distance) {
   const hp = CORE.enemyMaxHealth(0, cfg.ai.maxHealth, wave, cfg.wave.victoryWave, 1, 1, false);
   const damage = CORE.playerBulletDamage(weapon.dmg, false, cfg.ai.headshotMul, distance, weapon.range, 1, CORE.weaponFeelKey(weapon));

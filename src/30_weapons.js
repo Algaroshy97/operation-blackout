@@ -489,7 +489,8 @@ function traceRound(w, spreadNow, magnetize, feelKey) {
   // bullet magnetism (small snap onto enemy center-mass)
   if (magnetize) _shootDir.copy(magnetizeBullet(_shootDir, _from));
   raycaster.set(_from, _shootDir);
-  raycaster.far = w.range;
+  const traceDistance = CORE.weaponTraceDistance(w.range);
+  raycaster.far = traceDistance;
 
   // test enemies first (hitboxes + visible meshes)
   _shotTargets.length = 0;
@@ -497,13 +498,13 @@ function traceRound(w, spreadNow, magnetize, feelKey) {
     const en = enemies[i];
     if (en.dead) continue;
     if (typeof CORE !== 'undefined' && typeof CORE.isEnemyRayCandidate === 'function') {
-      if (!CORE.isEnemyRayCandidate(_from.x, _from.y, _from.z, _shootDir.x, _shootDir.y, _shootDir.z, w.range, en.pos.x, en.pos.y, en.pos.z)) continue;
+      if (!CORE.isEnemyRayCandidate(_from.x, _from.y, _from.z, _shootDir.x, _shootDir.y, _shootDir.z, traceDistance, en.pos.x, en.pos.y, en.pos.z)) continue;
     }
     if (en.parts && en.parts.group) _shotTargets.push(en.parts.group);
   }
 
   _worldHitsOut.length = 0;
-  const worldHits = raycaster.intersectObjects(worldRayTargets(_from, _shootDir, w.range), true, _worldHitsOut);
+  const worldHits = raycaster.intersectObjects(worldRayTargets(_from, _shootDir, traceDistance), true, _worldHitsOut);
   _enemyHitsOut.length = 0;
   const enemyHits = raycaster.intersectObjects(_shotTargets, true, _enemyHitsOut);
   // Penetration is resolved against the collider AABBs rather than the rendered
@@ -513,7 +514,7 @@ function traceRound(w, spreadNow, magnetize, feelKey) {
   // the material tag.
   const penStart = CORE.bulletPenetrationPower(w.type, w.penetration);
   const penWalk = CORE.penetrationWalk(_from.x, _from.y, _from.z,
-    _shootDir.x, _shootDir.y, _shootDir.z, w.range, colliders, penStart);
+    _shootDir.x, _shootDir.y, _shootDir.z, traceDistance, colliders, penStart);
   let hit = null, isEnemy = false, isHead = false, penMul = 1;
   if (enemyHits.length) {
     const m = CORE.penetrationMulAt(penWalk, enemyHits[0].distance);
@@ -539,7 +540,7 @@ function traceRound(w, spreadNow, magnetize, feelKey) {
     // v41: persistent bullet hole
     if (hit.face && hit.face.normal) spawnDecal(hit.point, hit.face.normal, hit.object, feelKey);
   }
-  spawnTracer(_from, hit ? hit.point : _tracerMissEnd.copy(_from).addScaledVector(_shootDir, w.range), null, feelKey);
+  spawnTracer(_from, hit ? hit.point : _tracerMissEnd.copy(_from).addScaledVector(_shootDir, traceDistance), null, feelKey);
   _roundOut.hit = hit;
   // Friendly geometry still occludes the ray, but is never an accuracy hit.
   _roundOut.enemy = isEnemy && !!hit.object.userData.enemyRef && !CORE.isFriendlyFire(player, hit.object.userData.enemyRef);

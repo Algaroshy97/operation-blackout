@@ -272,6 +272,8 @@ const CORE = (function () {
   }
 
   // ---- Ballistics ------------------------------------------------------------
+  function weaponTraceDistance(range) { return Math.max(range * 2, 150); }
+
   // Smooth ramp instead of the old binary cliff, which dropped an M4 from 26 to
   // 16.9 damage across a single metre at 0.6 x range with no feedback.
   function distanceFalloff(dist, range, minMul, kneeFrac) {
@@ -8854,7 +8856,7 @@ const CORE = (function () {
     horizDist, horizDistSq, subStepCount, ceilingClamp, shadowCasters, MAX_SUBSTEPS,
     LAN_PROTOCOL_VERSION, lanSanitizeInput, lanStepActor, lanResolveMove, lanValidSnapshot,
     lanRayCapsule, lanDuelResult,
-    advanceShotSchedule, fireClockStep, shotScheduleAfterInactive, distanceFalloff,
+    advanceShotSchedule, fireClockStep, shotScheduleAfterInactive, distanceFalloff, weaponTraceDistance,
     waveEnemyCount, waveHpMultiplier, waveRangedAccuracy, WAVE_SCORE_PER_WAVE, waveClearScore,
     RESUPPLY_MAG_RATIO, waveResupplyAmmo, aabbOverlapsXZ, blocksWalker, isSpawnValid,
     SETTINGS_SCHEMA, SETTINGS_TABS, settingTab, defaultSettings, clampSetting, sanitizeSettings,
