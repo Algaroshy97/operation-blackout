@@ -741,8 +741,12 @@ function updateEnemies(dt) {
     }
     // DEAD TARGET: stop all AI activity — enemies wander/idle, never attack a corpse
     const target = findHostileTarget(en);
-    if (target && target !== en.target) {
-      en._reactionUntil = gameT + Math.max(0, (enemyDifficulty(en).reaction || 1) - 1) * 0.6;
+    const ggWeapon = gunGameBotWeapon(en);
+    if (target !== en.target) {
+      // Don't carry a wound-up knife strike over to a newly acquired target.
+      if (ggWeapon && en.swinging > 0) en.swinging = undefined;
+      if (target) en._reactionUntil = gameT + (ggWeapon ? CORE.gunGameBotReactionDelay(runDifficulty)
+        : Math.max(0, (enemyDifficulty(en).reaction || 1) - 1) * 0.6);
     }
     en.target = target;
     const targetGone = !target || target.dead;
@@ -771,7 +775,6 @@ function updateEnemies(dt) {
       animateEnemy(en, dt, dist);
       continue;
     }
-    const ggWeapon = gunGameBotWeapon(en);
     const attackKind = ggWeapon ? (ggWeapon.type === 'MELEE' ? 0 : 1) : en.kind;
     const attackRange = ggWeapon ? ggWeapon.range : CFG.ai.rangedRange;
     if (en.state === 'peek' && en._peekPoint && CORE.horizDist(en.pos.x, en.pos.z, en._peekPoint.x, en._peekPoint.z) > 0.4) {
@@ -944,20 +947,19 @@ function updateEnemies(dt) {
         en.spawnProtectionT = 0;
         // swing lands — only if still in reach and target alive
         if (CORE.withinReach(dist, vertGapToTarget(en, target), reach + CORE.ENEMY_MELEE_FOLLOW_REACH_PADDING) && !target.dead) {
+          const dmgScale = ggWeapon ? CORE.gunGameBotDamageScale(runDifficulty) : enemyDifficulty(en).dmg;
+          const meleeDmg = CORE.enemyMeleeDamage(CFG.ai.meleeDamage, en.kind, waveNum, dmgScale, en.elite);
           if (target === player || (target && target.isPlayer)) {
             // global melee damage cap: max 2 melee hits landing within any 0.8s window
             if (CORE.canRegisterHit(meleeHits, gameT, CORE.MELEE_CAP_WINDOW, CORE.MELEE_CAP_MAX_HITS)) {
-              const meleeDmg = CORE.enemyMeleeDamage(CFG.ai.meleeDamage, en.kind, waveNum, enemyDifficulty(en).dmg, en.elite);
               damagePlayer(meleeDmg, dirToDeg(en), 'melee', en);
               playSound3D(CORE.enemyMeleeHitSound(en.kind === 2, en.elite), en.pos.x, en.pos.y, en.pos.z);
               meleeHits.push(gameT);
             }
           } else if (target && target.isObjectiveTarget) {
-            const meleeDmg = CORE.enemyMeleeDamage(CFG.ai.meleeDamage, en.kind, waveNum, enemyDifficulty(en).dmg, en.elite);
             damageObjectiveTarget(target, meleeDmg, en);
             playSound3D(CORE.enemyMeleeHitSound(en.kind === 2, en.elite), en.pos.x, en.pos.y, en.pos.z);
           } else if (typeof damageEnemy === 'function') {
-            const meleeDmg = CORE.enemyMeleeDamage(CFG.ai.meleeDamage, en.kind, waveNum, enemyDifficulty(en).dmg, en.elite);
             damageEnemy(target, meleeDmg, target.pos, false, false, 'MELEE', en);
             playSound3D(CORE.enemyMeleeHitSound(en.kind === 2, en.elite), en.pos.x, en.pos.y, en.pos.z);
           }
@@ -979,7 +981,7 @@ function updateEnemies(dt) {
     if (attackKind === 1 && (en.state === 'strafe' || en.state === 'peek') && dist < attackRange && gameT >= (en._reactionUntil || 0) && gameT > en.nextShot) {
       if (hasLOS(en, target, true)) {
         if (ggWeapon) {
-          en.nextShot = gameT + 60 / ggWeapon.rpm * (enemyDifficulty(en).reaction || 1);
+          en.nextShot = gameT + CORE.gunGameBotShotInterval(ggWeapon.rpm, runDifficulty);
         } else if (waveBehaviours.burstFire || en.state === 'peek') {
           // Bursts of 3 with a longer recovery: same average output, far more
           // pressure to break line of sight instead of trading in the open.
@@ -1157,7 +1159,7 @@ function enemyShoot(en, dist, target) {
   const ox = from.x, oy = from.y, oz = from.z;
   const hitDeg = isTargetPlayer ? dirToDeg(en) : 0;
   if (isHit) {
-    const dmg = earnedWeapon ? earnedWeapon.dmg * (earnedWeapon.pellets || 1) * enemyDifficulty(en).dmg
+    const dmg = earnedWeapon ? earnedWeapon.dmg * (earnedWeapon.pellets || 1) * CORE.gunGameBotDamageScale(runDifficulty)
       : CORE.enemyRangedDamage(CFG.ai.rangedDamage, waveNum, enemyDifficulty(en).dmg, en.elite, en.kind);
     setTimeout(function () {
       if (runId !== firedInRun) return;

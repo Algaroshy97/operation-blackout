@@ -4960,13 +4960,15 @@ test('review R2: production bot update consumes earned gun cadence, damage and k
   c.Math.random = () => 0;
   m.setTier(bot, 4);
   c.gameT = 10; c.updateEnemies(0.016);
+  assert.equal(traces.length, 0, 'medium bots cannot fire on the acquisition tick');
+  c.gameT = 11.25; c.updateEnemies(0.016);
   assert.equal(traces.length, 1, 'earned firearm must fire through production update ' + JSON.stringify({kind:bot.kind,state:bot.state,next:bot.nextShot,range:c.CFG.ai.rangedRange,los:bot._losCache}));
   const w = c.CFG.weapons[bot.ggWeapon];
-  assert.ok(Math.abs(bot.nextShot - (10 + 60 / w.rpm)) < 1e-8, 'earned weapon RPM sets cadence');
+  assert.equal(bot.nextShot, 11.25 + Math.max(0.3, 60 / w.rpm), 'earned weapon RPM sets cadence within the bot cap');
   const hp = target.health; pending.splice(0).forEach(fn => fn());
-  assert.equal(hp - target.health, w.dmg * (w.pellets || 1), 'earned weapon damage is applied, not archetype damage');
+  assert.equal(hp - target.health, 0.5 * w.dmg * (w.pellets || 1), 'medium bots apply damage scaling once to the earned weapon');
   bot.nextShot = 0; bot.state = 'strafe';
-  c.gameT = 11; c.updateEnemies(0.016);
+  c.gameT = 12.25; c.updateEnemies(0.016);
   assert.equal(pending.length, 1, 'production gun shot must retain an in-flight impact');
   m.setTier(bot, 19); bot.kind = 1; bot.nextShot = 0; bot.state = 'strafe';
   target.health = 1; pending.splice(0).forEach(fn => fn());
@@ -6733,7 +6735,7 @@ test('difficulty changes actual hostile gun game hit probability and damage', ()
     const [bot, target] = ffaBots(c);
     bot.pos.set(0, 0, 0); target.pos.set(0, 0, 8);
     target.health = 1000; c.started = true; c.paused = false;
-    c.diff = () => CORE.difficulty(level); c.Math.random = () => roll;
+    c.runDifficulty = level; c.diff = () => CORE.difficulty(c.runDifficulty); c.Math.random = () => roll;
     c.enemyShoot(bot, 8, target);
     pending.forEach(fn => fn());
     return target.health;
@@ -6854,7 +6856,7 @@ test('difficulty changes real gun game bot shot cadence', () => {
     for (const b of ffaBots(c)) if (b !== bot && b !== target) b.dead = true;
     c.player.pos.set(45, 1.7, 45); target.pos.set(0, 0, 10); target.nextShot = Infinity;
     bot.pos.set(0, 0, 0); bot.target = target; bot.state = 'strafe'; bot._losCache = true; bot.nextShot = 0;
-    c.diff = () => CORE.difficulty(level); c.Math.random = () => 0;
+    c.runDifficulty = level; c.diff = () => CORE.difficulty(c.runDifficulty); c.Math.random = () => 0;
     c.started = true; c.paused = false; c.gameT = 10; c.updateEnemies(0.016);
     return bot.nextShot;
   }
@@ -6871,11 +6873,38 @@ test('very easy bots pause before firing on a newly acquired target', () => {
   for (const b of ffaBots(c)) if (b !== bot && b !== target) b.dead = true;
   c.player.pos.set(45, 1.7, 45); target.pos.set(0, 0, 10); target.nextShot = Infinity;
   bot.pos.set(0, 0, 0); bot.target = null; bot.state = 'strafe'; bot._losCache = true; bot.nextShot = 0;
-  c.diff = () => CORE.difficulty('very-easy'); c.Math.random = () => 0;
+  c.runDifficulty = 'very-easy'; c.diff = () => CORE.difficulty(c.runDifficulty); c.Math.random = () => 0;
   c.started = true; c.paused = false; c.gameT = 10; c.updateEnemies(0.016);
+  c.gameT = 12.49; c.updateEnemies(0.016);
   assert.equal(traces.length, 0, 'newly acquired target must get a reaction window');
-  c.gameT = 11; c.updateEnemies(0.016);
+  c.gameT = 12.5; c.updateEnemies(0.016);
   assert.ok(traces.length > 0, 'the bot still engages after the reaction window');
+});
+
+test('a Gun Game knife bot cannot transfer its windup to a newly acquired target', () => {
+  const c = createFullMatchContext();
+  addProductionWeapons(c);
+  modeSettings(c); c.setActiveMode('gun-game');
+  const mode = c.MODES['gun-game']; mode.setup(); clearSpawnProtection(c);
+  const [bot, oldTarget, newTarget] = ffaBots(c);
+  for (const b of ffaBots(c)) if (b !== bot && b !== oldTarget && b !== newTarget) b.dead = true;
+  c.player.pos.set(45, 1.7, 45);
+  oldTarget.pos.set(0, 0, 10); oldTarget.nextShot = Infinity;
+  newTarget.pos.set(0, 0, 1.5); newTarget.nextShot = Infinity;
+  bot.pos.set(0, 0, 0); bot.state = 'chase'; bot.target = oldTarget;
+  c.runDifficulty = 'regular'; c.started = true; c.paused = false;
+  c.Math.random = () => 0;
+  mode.setTier(bot, 19);
+  bot.swinging = 0.01;
+  const health = newTarget.health;
+  c.gameT = 10; c.updateEnemies(0.016);
+  assert.equal(bot.target, newTarget);
+  assert.equal(bot.swinging, undefined, 'old windup is discarded');
+  assert.equal(newTarget.health, health, 'old windup cannot hit the new target');
+  c.gameT = 11.24; c.updateEnemies(0.016);
+  assert.equal(bot.swinging, undefined, 'new target gets a full reaction window');
+  c.gameT = 11.25; c.updateEnemies(0.016);
+  assert.ok(bot.swinging > 0, 'a fresh windup can start after the reaction window');
 });
 
 test('a peeking rifleman behind a wide wall does not fire without line of sight', () => {

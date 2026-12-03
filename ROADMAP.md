@@ -308,7 +308,7 @@ before merge (rule 6).
 - **Size:** XS. **Depends on:** none. **Probe:** no.
 
 #### S5-11 Gun Game bot pace
-- [ ] Status: open
+- [x] Status: implemented in PR #45
 - **Goal:** Gun Game bots don't out-climb a competent player in the first minute.
 - **Evidence:**
   - This is a feel finding from two 14-second runs: on Snowy the leader reached

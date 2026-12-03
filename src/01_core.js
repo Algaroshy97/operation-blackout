@@ -8282,6 +8282,11 @@ const CORE = (function () {
     return Math.min(GUN_GAME_BOT_DAMAGE_MAX, Math.max(GUN_GAME_BOT_DAMAGE_MIN, Math.round(raw * 100) / 100));
   }
 
+  // Gun Game uses player weapons, but bots shouldn't fire them at player pace.
+  function gunGameBotDamageScale(key) { return 0.5 * difficulty(key).dmg; }
+  function gunGameBotReactionDelay(key) { return 1.25 * difficulty(key).reaction; }
+  function gunGameBotShotInterval(rpm, key) { return Math.max(0.3, 60 / rpm) * difficulty(key).reaction; }
+
   const RESPAWN_DELAY = 3.0;
   const SPAWN_PROTECTION_DURATION = 2.0;
   const FRIENDLY_IFF_COLOR = 0x38b6ff;
@@ -9245,6 +9250,7 @@ const CORE = (function () {
     GUN_GAME_KNIFE, GUN_GAME_TIER_COUNT, GUN_GAME_LADDER, GUN_GAME_BOT_DAMAGE_MIN,
     GUN_GAME_BOT_DAMAGE_MAX, GUN_GAME_KNIFE_DAMAGE_MUL, FREE_FOR_ALL_MAX_ACTORS, gunGameTierWeapon,
     gunGameIsKnifeTier, gunGameAdvance, gunGameCreditedKill, gunGameMeleeKill, gunGameBotDamageMul,
+    gunGameBotDamageScale, gunGameBotReactionDelay, gunGameBotShotInterval,
     RESPAWN_DELAY, SPAWN_PROTECTION_DURATION, FRIENDLY_IFF_COLOR, FRIENDLY_KIT_TINT, MINIMAP_FRIENDLY_COLOR,
     stepRespawnTimer, canRespawn, stepSpawnProtection, isSpawnProtected, isFriendlyFire,
     teamKitColor, teamIffColor, minimapActorColor, scoreSpawnPoint, pickBestSpawnPoint,
