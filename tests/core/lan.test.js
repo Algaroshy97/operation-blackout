@@ -4,6 +4,19 @@
 // Run alone: node --test tests/core/lan.test.js
 const { test, assert, CORE } = require('./_shared');
 
+test('rematch control is valid only for the finished round and recipient', () => {
+  const request = {type: 'rematch', round: 0};
+  const ack = {type: 'rematch-ok', round: 0};
+  assert.equal(CORE.lanValidRematch(request, 'host', true, 0), true);
+  assert.equal(CORE.lanValidRematch(ack, 'guest', true, 0), true);
+  for (const [msg, role, over, round] of [
+    [request, 'host', false, 0], [ack, 'guest', false, 0],
+    [ack, 'host', true, 0], [request, 'guest', true, 0],
+    [request, 'host', true, 1], [{type: 'rematch', round: '0'}, 'host', true, 0],
+    [{type: 'rematch'}, 'host', true, 0], [null, 'host', true, 0]
+  ]) assert.equal(CORE.lanValidRematch(msg, role, over, round), false);
+});
+
 // ---------------------------------------------------------------- Milestone 3: Map Registry
 test('milestone 3: MAP_IDS, DEFAULT_MAP_ID, and getMapDef registry', () => {
   assert.ok(Array.isArray(CORE.MAP_IDS), 'CORE.MAP_IDS must be an array');

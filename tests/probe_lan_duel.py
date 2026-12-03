@@ -62,6 +62,7 @@ CHROME_ARGS = [
 
 def open_page(browser, port, query="", tag=""):
     ctx = browser.new_context(viewport={"width": 480, "height": 320})
+    ctx.add_init_script("sessionStorage.rematchLoads = Number(sessionStorage.rematchLoads || 0) + 1")
     page = ctx.new_page()
     errors = []
     page.on("console", lambda m: errors.append(m.type + ": " + m.text) if m.type == "error" else None)
@@ -130,6 +131,35 @@ def run():
     return _run(port)
 
 
+def assert_rematch(host, guest, nearby=False):
+    pages = (host, guest)
+    transport = 'channel' if nearby else 'ws'
+    urls = [page.url for page in pages]
+    for page in (pages if nearby else (host,)):
+        assert page.evaluate('getActiveMode().timeLeft <= 300'), 'old round timer was not shortened'
+    for page, actor in zip(pages, ('guestActor', 'hostAvatar')):
+        page.evaluate(f'''() => {{
+          window.originalDuel = [LAN.{transport}, LAN.stateChannel, LAN.{actor}, Number(sessionStorage.rematchLoads)];
+        }}''')
+        assert page.locator('#btn-lan-rematch').inner_text() == 'REMATCH'
+    first, second = (guest, host) if nearby else (host, guest)
+    first.locator('#btn-lan-rematch').click()
+    assert first.locator('#btn-lan-rematch').inner_text() == 'WAITING FOR OPPONENT'
+    assert all(page.evaluate('LAN.over && LAN.round === 0') for page in pages)
+    second.locator('#btn-lan-rematch').click()
+    for page, actor, url in zip(pages, ('guestActor', 'hostAvatar'), urls):
+        page.wait_for_function(f'''LAN.round === 1 && started && !gameEnded && !paused && !LAN.over &&
+          LAN.connected && LAN.tick > 0 && LAN.{actor} && LAN.{actor} !== window.originalDuel[2] &&
+          !player.dead && player.health === 100 && player.kills === 0 && LAN.{actor}.kills === 0 &&
+          LAN.target === 10 && getActiveMode().targetScore === 10 && getActiveMode().timeLeft > 590''', timeout=30000)
+        assert not page.locator('#lan-result').is_visible()
+        assert page.url == url
+        assert page.evaluate(f'''LAN.{transport} === window.originalDuel[0] &&
+          LAN.stateChannel === window.originalDuel[1] &&
+          Number(sessionStorage.rematchLoads) === window.originalDuel[3]''')
+    host.wait_for_function('LAN.input && LAN.input.seq > 1', timeout=15000)
+
+
 def _run(port):
     relay = start_relay(port)
     failures = []
@@ -150,7 +180,9 @@ def _run(port):
             wait_for(host, "() => window.__obLan.connected", 20000)
             check("host relays a welcome and starts the arena", host_state(host)["role"] == "host", host_state(host)["status"])
 
-            guest, guest_errs = open_page(guest_browser, port, "?lan=join")
+            guest, guest_errs = open_page(guest_browser, port)
+            guest.click('#btn-lan-join')
+            guest.click('#btn-lan-connect')
             wait_for(guest, "() => window.__obLanGame.started === true && window.__obLan.connected", 150000)
             wait_for(host, "() => !!window.__obLan.guestActor", 30000)
             wait_for(guest, "() => !!window.__obLan.hostAvatar", 30000)
@@ -243,11 +275,15 @@ def _run(port):
                   hs5["guest"] and not hs5["guest"]["dead"] and guest_state(guest)["hp"] > 0, hybrid_detail(hs5))
 
             # --- score settles through the host ------------------------------
-            settled = host.evaluate(
-                "() => { const p = window.__obLanGame.player; const g = window.__obLan.guestActor;"
-                "  return window.__obLanApi.settle(10, 3, 10); }"
-            )
-            check("the duel settles at the target score", settled == "host", settled)
+            host.evaluate('''() => {
+              getActiveMode().timeLeft = 300;
+              LAN.target = getActiveMode().targetScore = Math.max(1, player.kills);
+            }''')
+            for page in (host, guest):
+                wait_for(page, "LAN.over && LAN.winner === 'host'", 20000)
+            check("the duel settles at the target score", True)
+            assert_rematch(host, guest)
+            check("menu-started LAN duel rematches on the original socket without navigation", True)
 
             check("no console errors on the host", len(host_errs) == 0, str(host_errs[:4]))
             check("no console errors on the guest", len(guest_errs) == 0, str(guest_errs[:4]))

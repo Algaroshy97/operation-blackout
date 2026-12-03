@@ -8805,6 +8805,11 @@ const CORE = (function () {
     return { x: x, z: z };
   }
 
+  function lanValidRematch(msg, role, over, round) {
+    return !!(over && _isObj(msg) && Number.isSafeInteger(msg.round) && msg.round >= 0 && msg.round === round &&
+      ((role === 'host' && msg.type === 'rematch') || (role === 'guest' && msg.type === 'rematch-ok')));
+  }
+
   // A snapshot from the host is also untrusted here: a guest must not apply a
   // malformed frame to its own camera or health.
   function lanValidSnapshot(raw) {
@@ -8882,7 +8887,7 @@ const CORE = (function () {
 
   return {
     horizDist, horizDistSq, subStepCount, ceilingClamp, shadowCasters, MAX_SUBSTEPS,
-    LAN_PROTOCOL_VERSION, lanSanitizeInput, lanStepActor, lanResolveMove, lanValidSnapshot,
+    LAN_PROTOCOL_VERSION, lanSanitizeInput, lanStepActor, lanResolveMove, lanValidSnapshot, lanValidRematch,
     lanRayCapsule, lanDuelResult,
     advanceShotSchedule, fireClockStep, shotScheduleAfterInactive, distanceFalloff, weaponTraceDistance,
     waveEnemyCount, waveHpMultiplier, waveRangedAccuracy, WAVE_SCORE_PER_WAVE, waveClearScore,

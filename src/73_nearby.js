@@ -104,7 +104,6 @@ function nearbyReset(session) {
   stopMusic();
   nearEl('back').textContent = 'BACK';
   lanEl('pause-menu').style.display = 'none';
-  lanEl('btn-lan-rematch').style.display = '';
   setActiveMap(SETTINGS.gameMap);
   lanQuit();
   setActiveMode(SETTINGS.gameMode);
@@ -165,6 +164,13 @@ function nearbyReceive(session, event, transient) {
     return;
   }
   if (!LAN.connected) return;
+  // Only ordered control can negotiate a rematch. Old frames may still be in
+  // flight on the unordered channel when the next round starts.
+  if (msg.type === 'rematch' || msg.type === 'rematch-ok') {
+    if (!transient) lanOnMessage(msg, session.host ? 1 : null);
+    return;
+  }
+  if ((msg.round === undefined ? 0 : msg.round) !== LAN.round) return;
   if (!transient && msg.type === 'shot-ack' && LAN.metrics && !session.host &&
       Number.isFinite(msg.at) && msg.at <= performance.now()) {
     lanSample('shotAckMs', performance.now() - msg.at);
@@ -388,40 +394,20 @@ function nearbyDeploy() {
   if (!session || !session.open || session.deployed || !assetsReady) return;
   session.deployed = true;
   session.ffa = { targetScore: MODES.ffa.targetScore, matchDuration: MODES.ffa.matchDuration, lanDuel: MODES.ffa.lanDuel };
-  LAN.target = 10;
+  lanResetRound(0);
   LAN.role = session.host ? 'host' : 'guest';
   LAN.channel = session.channel;
   LAN.stateChannel = session.stateChannel;
-  LAN.nextSend = 0;
   LAN.nextPing = 0;
   LAN.lastRtt = null;
   LAN.lastArrival = undefined;
   LAN.controlAt = null;
-  LAN.hostShotAt = undefined;
-  LAN.sentLife = undefined;
-  LAN.sentGuestHp = 100;
-  LAN.sentHostHp = 100;
-  LAN.corrections = 0;
-  LAN.lastInputWall = 0;
-  LAN.shotId = 0;
-  LAN.lastShotId = 0;
-  LAN.finalSent = false;
+
   const diagnostics = new URLSearchParams(location.hash.slice(1) || location.search);
   LAN.metrics = diagnostics.get('nearbyDiagnostics') === '1' ? lanDiagnostics() : null;
   LAN.slot = session.host ? 0 : 1;
   LAN.guestSlot = 1;
-  LAN.tick = 0; LAN.seq = 0; LAN.snapAcc = 0; LAN.sendAcc = 0;
-  LAN.shotWinT = 0; LAN.shots = 0;
-  LAN.input = null; LAN.guestActor = null; LAN.hostAvatar = null;
-  LAN.over = false; LAN.winner = null;
-  lanEl('btn-lan-rematch').style.display = 'none';
-  lanPrepareDuel(false);
-  lanStartMatch(false);
-  player.life = session.host ? 0 : -1;
-  player.netActionId = 0;
-  LAN.localPose = null;
-  player.armor = 0;
-  player.spawnProtectionT = 0;
+  lanDeployDuel(false);
   nearShow('deploy', false);
   nearEl('back').textContent = 'LEAVE DUEL';
   nearStatus('Waiting for the other player to tap Deploy…');

@@ -17,6 +17,34 @@ function fixture() {
   run(`lanEl = id => tags[id] ??= {style: {}}; LAN.channel = {}; LAN.role = 'guest'; LAN.slot = 1;`);
   return { run, tags };
 }
+test('Nearby rematch needs both peers and resets the score, cap and round state', () => {
+  const {run, tags} = fixture();
+  run(source('01_core.js'));
+  run(source('73_nearby.js'));
+  run(`globalThis.wire = []; globalThis.oldChannel = LAN.channel;
+    nearbySession = {host:true}; LAN.role = 'host'; LAN.connected = true; LAN.guestSlot = 1;
+    LAN.guestActor = {kills:3, life:4}; LAN.target = 5; LAN.tick = 80;
+    LAN.input = {seq:79}; LAN.finalSent = true; player.kills = 5;
+    lanSend = msg => { wire.push(msg); return true; };
+    globalThis.mode = {matchDuration:600}; getActiveMode = () => mode;
+    lanPrepareDuel = relay => { if (relay) throw Error('not a relay'); mode.targetScore = LAN.target; };
+    lanStartMatch = () => { player.kills = 0; };
+    lanSpawnGuest = () => { LAN.guestActor = {kills:0, life:0}; };
+    globalThis.receive = (type, round, transient = false) =>
+      nearbyReceive(nearbySession, {data:JSON.stringify({type, round, life:0, seq:100})}, transient);
+    receive('rematch', 0); lanRequestRematch(); lanShowResult('host'); lanRequestRematch();
+    receive('rematch', 0, true);`);
+  assert.equal(run('LAN.over'), true);
+  assert.equal(run('wire.length'), 0);
+  assert.equal(tags['btn-lan-rematch'].textContent, 'WAITING FOR OPPONENT');
+  run(`receive('rematch', 0); receive('rematch', 0); receive('input', 0, true);`);
+  assert.equal(run('wire.length === 1 && wire[0].type === "rematch-ok"'), true);
+  assert.equal(run('LAN.round === 1 && !LAN.over && !LAN.finalSent && LAN.winner === null'), true);
+  assert.equal(run('LAN.channel === oldChannel && LAN.connected && LAN.deadline === 601000'), true);
+  assert.equal(run('LAN.target === 10 && mode.targetScore === 10 && player.kills === 0 && LAN.guestActor.kills === 0'), true);
+  assert.equal(run('LAN.tick === 0 && LAN.input === null'), true);
+  assert.equal(tags['lan-result'].style.display, 'none');
+});
 test('Nearby ignores stale frames and freezes the final score', () => {
   const { run, tags } = fixture();
   run(`LAN.hostAvatar = {kills: 0, pos: {x:0,z:0}, parts: {group: {updateMatrixWorld(){}}}}; animateEnemy = () => {}; distToPlayer = () => 0; lanApplySnapshot({tick: 20, target: 10, time: 0,

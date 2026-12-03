@@ -137,6 +137,7 @@ test('host claims slot 0 and guest gets slot 1 with join notice', async () => {
     assert.equal(gw.slot, 1, 'guest must not take the host slot');
 
     const join = await host.next();
+    assert.equal(join.relay, true);
     assert.equal(join.from, 1);
     assert.deepEqual(JSON.parse(join.msg), { type: 'peer', kind: 'join', slot: 1 });
     host.end(); guest.end();
@@ -153,6 +154,7 @@ test('guest input reaches the host, host reply reaches the guest', async () => {
 
     guest.send(JSON.stringify({ type: 'input', seq: 7, moveX: 1 }));
     const got = await host.next();
+    assert.equal(got.relay, undefined);
     assert.equal(got.from, 1);
     assert.equal(JSON.parse(got.msg).seq, 7);
 
@@ -186,6 +188,7 @@ test('disconnect frees the slot and notifies the host', async () => {
     await host.drain(200);
     g1.end();
     const leave = await host.next(2000);
+    assert.equal(leave.relay, true);
     assert.equal(JSON.parse(leave.msg).kind, 'leave');
 
     const g2 = await Client.connect(port, 1).then((c) => c.start());

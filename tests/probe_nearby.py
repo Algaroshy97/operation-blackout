@@ -8,7 +8,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-from probe_lan_duel import CHROME_ARGS, stage_faceoff
+from probe_lan_duel import CHROME_ARGS, assert_rematch, stage_faceoff
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,6 +32,7 @@ def exercise(url, http):
         contexts = [b.new_context(viewport={'width': 480, 'height': 320}) for b in browsers]
         for context in contexts:
             context.set_default_timeout(15000)
+            context.add_init_script("sessionStorage.rematchLoads = Number(sessionStorage.rematchLoads || 0) + 1")
         for context in contexts:
             page = context.new_page()
             page.goto(url, timeout=90000)
@@ -320,7 +321,11 @@ def exercise_duel(host, guest, winner, finish_on_timer=False):
     # Shorten the cap without fabricating kills. The winning shot must land on
     # the body whose respawn and hit ownership were verified above.
     if not finish_on_timer:
-        host.evaluate('LAN.target = getActiveMode().targetScore = 2')
+        host.evaluate('''() => {
+          LAN.deadline = performance.now() + 300000;
+          LAN.target = getActiveMode().targetScore = 2;
+        }''')
+        guest.wait_for_function('getActiveMode().timeLeft <= 300', timeout=15000)
     if winner == 'host':
         fire_until(host, host, 'LAN.guestActor', 'player.kills === 2')
     else:
@@ -335,7 +340,13 @@ def exercise_duel(host, guest, winner, finish_on_timer=False):
     if finish_on_timer:
         for page in (host, guest):
             assert page.evaluate('getActiveMode().timeLeft') == 0
-    guest.locator('#btn-lan-quit-result').click()
+        guest.locator('#btn-lan-quit-result').click()
+    else:
+        assert_rematch(host, guest, nearby=True)
+        # Settle round two as well: the new final snapshot must not be suppressed.
+        host.evaluate('LAN.deadline = performance.now()')
+        guest.wait_for_function("LAN.over && LAN.winner === 'draw'", timeout=20000)
+        guest.locator('#btn-lan-quit-result').click()
     guest.wait_for_function('!started && !LAN.channel', timeout=10000)
     host.wait_for_function('!started && !LAN.channel', timeout=25000)
 
