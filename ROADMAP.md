@@ -23,8 +23,11 @@ card has a stable heading (`#### S5-NN`), so read one card by line range.
    criteria. Fix everything it finds before step 6.
 6. **Run the full lane once on the exact head:** `scripts/gate.sh full <PR>`. Do this
    after the review is clean, not after every push.
-7. **Merge:** `scripts/gate.sh merge <PR>`. It refuses unless a green full run exists
-   for that head. Auto-merge only through this command.
+7. **Merge and ship:** `scripts/gate.sh publish <PR>`. It runs the same gate as
+   `gate.sh merge` (it refuses unless a green full run exists for that head), then
+   builds, writes the acceptance receipt, publishes, and checks that the live bytes
+   match. Report the `live and matching` hash, or the step that failed. Merge only
+   through this command; a card is not done until it is live.
 8. **Same PR:** add a `CHANGELOG.md` bullet at the top, and tick the card here
    (`- [ ]` → `- [x]`, with the PR number).
 9. **Size budget.** The build must stay under 2.375 MiB
