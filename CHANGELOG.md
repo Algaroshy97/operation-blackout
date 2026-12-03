@@ -4,6 +4,10 @@ Recent changes verified against the repository's commit history and diffs, newes
 first. This is not a complete release archive. Commit titles are historical labels,
 not proof of deployment status, device support or measured frame-rate improvements.
 
+## S5-13 — LAN and Nearby rematches
+
+- Both duelists can choose REMATCH to reset the match on the same connection, without a reload or new pairing.
+
 ## S5-12 — pointer-lock refusal
 
 - Desktop pointer-lock refusals no longer produce unhandled rejections. The HUD shows `CLICK TO AIM` so the player can retry.

@@ -341,7 +341,7 @@ before merge (rule 6).
 - **Size:** XS. **Depends on:** none. **Probe:** no.
 
 #### S5-13 Real rematch for LAN and Nearby
-- [ ] Status: open
+- [x] Status: fixed in #47
 - **Goal:** after a duel, REMATCH starts a new duel with the same opponent, with no
   page reload and no re-pairing.
 - **Evidence:**

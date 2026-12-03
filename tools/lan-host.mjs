@@ -162,7 +162,7 @@ export async function startServer({ port, host, max, game }) {
     const p = peers.get(slot);
     if (!p) return;
     peers.delete(slot);
-    if (slot !== 0) send(0, JSON.stringify({ from: slot, msg: JSON.stringify({ type: 'peer', kind: 'leave', slot, reason }) }));
+    if (slot !== 0) send(0, JSON.stringify({ relay: true, from: slot, msg: JSON.stringify({ type: 'peer', kind: 'leave', slot, reason }) }));
   };
 
   server.on('upgrade', (req, socket) => {
@@ -193,7 +193,7 @@ export async function startServer({ port, host, max, game }) {
     peers.set(assign, peer);
 
     send(assign, JSON.stringify({ type: 'welcome', slot: assign, max, peers: [...peers.keys()].sort() }));
-    if (assign !== 0) send(0, JSON.stringify({ from: assign, msg: JSON.stringify({ type: 'peer', kind: 'join', slot: assign }) }));
+    if (assign !== 0) send(0, JSON.stringify({ relay: true, from: assign, msg: JSON.stringify({ type: 'peer', kind: 'join', slot: assign }) }));
 
     socket.on('data', (chunk) => {
       peer.buf = peer.buf.length ? Buffer.concat([peer.buf, chunk]) : chunk;

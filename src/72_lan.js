@@ -28,6 +28,9 @@ const LAN = {
   sendAcc: 0,
   snapAcc: 0,
   target: 10,
+  round: 0,
+  wantsRematch: false,
+  peerRematch: false,
   over: false,
   winner: null,
   status: 'idle',
@@ -98,26 +101,32 @@ function lanConnect(asHost) {
   };
   ws.onerror = function () { lanSetStatus('RELAY ERROR', 'bad'); };
   ws.onclose = function () {
+    if (LAN.ws !== ws) return;
     const wasLive = LAN.connected;
     LAN.connected = false;
+    if (LAN.over) lanRematchLabel('OPPONENT DISCONNECTED');
     if (LAN.role && wasLive && !LAN.over) lanSetStatus('CONNECTION LOST', 'bad');
   };
   ws.onmessage = function (ev) {
+    if (LAN.ws !== ws) return;
     let outer;
     try { outer = JSON.parse(ev.data); } catch (e) { return; }
+    if (!outer || typeof outer !== 'object') return;
     // Relay envelopes: a guest frame arrives as {from, msg}; a host frame as {msg}.
     const fromSlot = (typeof outer.from === 'number') ? outer.from : null;
     let inner = outer;
     if (typeof outer.msg === 'string') {
       try { inner = JSON.parse(outer.msg); } catch (e) { return; }
     }
-    lanOnMessage(inner, fromSlot);
+    // Only the relay marks the outer envelope; a peer controls only `msg`.
+    lanOnMessage(inner, fromSlot, outer.relay === true || (inner === outer && outer.type === 'welcome'));
   };
 }
 
-function lanOnMessage(msg, fromSlot) {
+function lanOnMessage(msg, fromSlot, relayEvent = false) {
   if (!msg || typeof msg !== 'object') return;
   if (msg.type === 'welcome') {
+    if (!relayEvent) return;
     LAN.slot = msg.slot | 0;
     if (LAN.role === 'guest') {
       lanGuestHello();
@@ -128,12 +137,19 @@ function lanOnMessage(msg, fromSlot) {
     return;
   }
   if (msg.type === 'peer') {
-    if (LAN.role !== 'host') return;
-    if (msg.kind === 'join') { LAN.guestSlot = msg.slot | 0; lanSpawnGuest(); }
-    else if (msg.kind === 'leave') lanGuestLeft();
+    if (!relayEvent || LAN.role !== 'host' || fromSlot !== msg.slot) return;
+    if (msg.kind === 'join' && !LAN.guestActor && !LAN.over) {
+      LAN.guestSlot = msg.slot | 0;
+      lanSpawnGuest();
+    } else if (msg.kind === 'leave' && msg.slot === LAN.guestSlot) lanGuestLeft();
+    return;
+  }
+  if (msg.type === 'rematch' || msg.type === 'rematch-ok') {
+    lanReceiveRematch(msg, fromSlot);
     return;
   }
   if (LAN.role === 'host') {
+    if (LAN.over || (LAN.ws && fromSlot !== LAN.guestSlot)) return;
     if (msg.type === 'input') {
       if (LAN.channel && msg.life !== LAN.guestActor?.life) return;
       const clean = CORE.lanSanitizeInput(msg);
@@ -152,7 +168,7 @@ function lanOnMessage(msg, fromSlot) {
     return;
   }
   if (LAN.role === 'guest') {
-    if (msg.type === 'state') {
+    if (msg.type === 'state' && !LAN.over) {
       const snap = CORE.lanValidSnapshot(msg);
       if (!snap) return;
       if (LAN.channel && (!Number.isSafeInteger(snap.tick) || snap.time === undefined ||
@@ -160,6 +176,8 @@ function lanOnMessage(msg, fromSlot) {
           snap.actors.some(actor => actor.life === undefined) || (snap.over && !snap.winner))) return;
       lanApplySnapshot(snap);
     } else if (msg.type === 'bye') {
+      LAN.connected = false;
+      if (LAN.over) lanRematchLabel('OPPONENT DISCONNECTED');
       lanSetStatus('HOST ENDED THE MATCH — ' + (msg.reason || 'closed'), 'bad');
     }
   }
@@ -266,6 +284,7 @@ function lanReceiveTiming(msg) {
 
 function lanSend(obj) {
   if (LAN.channel) {
+    if (LAN.round) obj.round = LAN.round;
     const transient = obj.type === 'input' || (obj.type === 'state' && !obj.over && !obj.critical);
     const channel = (transient && LAN.stateChannel) || LAN.channel;
     if (channel.readyState !== 'open') return false;
@@ -288,8 +307,7 @@ function lanSend(obj) {
 function lanHostStart() {
   if (typeof assetsReady !== 'undefined' && !assetsReady) { lanSetStatus('ASSETS NOT READY YET…', 'wait'); return; }
   LAN.role = 'host';
-  LAN.over = false; LAN.winner = null; LAN.guestActor = null;
-  LAN.input = null;
+  lanResetRound(0);
   lanPrepareDuel();
   lanShowScreen('host');
   lanSetStatus('STARTING THE DUEL…');
@@ -395,7 +413,11 @@ function lanGuestLeft() {
     LAN.guestActor = null;
   }
   LAN.input = null;
-  if (!LAN.over) lanSetStatus('CHALLENGER LEFT — WAITING FOR A NEW ONE…', 'wait');
+  if (!LAN.over) {
+    LAN.round = 0; // A replacement LAN guest starts with a fresh handshake.
+    lanSetStatus('CHALLENGER LEFT — WAITING FOR A NEW ONE…', 'wait');
+  } else lanRematchLabel('OPPONENT DISCONNECTED');
+  LAN.peerRematch = false;
 }
 
 function lanHostActors() {
@@ -583,7 +605,7 @@ function lanGuestHello() {
 function lanGuestStart() {
   if (typeof assetsReady !== 'undefined' && !assetsReady) { lanSetStatus('ASSETS NOT READY YET…', 'wait'); return; }
   LAN.role = 'guest';
-  LAN.over = false; LAN.winner = null;
+  lanResetRound(0);
   lanPrepareDuel();
   lanShowScreen('join');
   lanSetStatus('CONNECTING…');
@@ -875,7 +897,7 @@ function lanFrame(dt) {
     return;
   }
   if (LAN.role === 'host') {
-    if (LAN.guestActor) lanHostStepGuest(dt);
+    if (LAN.guestActor && !LAN.over) lanHostStepGuest(dt);
     LAN.snapAcc += dt;
     if (LAN.snapAcc >= LAN_SNAPSHOT_INTERVAL) {
       LAN.snapAcc = 0;
@@ -902,7 +924,7 @@ function lanFrame(dt) {
     }
   } else {
     LAN.sendAcc += dt;
-    if (LAN.sendAcc >= LAN_INPUT_INTERVAL && !player.dead) {
+    if (LAN.sendAcc >= LAN_INPUT_INTERVAL && !player.dead && !LAN.over) {
       LAN.sendAcc = 0;
       lanSend(lanGuestInput());
     }
@@ -910,9 +932,72 @@ function lanFrame(dt) {
   }
 }
 
+function lanRematchLabel(text) {
+  const button = lanEl('btn-lan-rematch');
+  if (button) button.textContent = text;
+}
+
+function lanRequestRematch() {
+  if (!LAN.over || !LAN.connected || (LAN.role === 'host' && !LAN.guestActor)) return;
+  if (LAN.role === 'guest' && !lanSend({type: 'rematch', round: LAN.round})) return;
+  LAN.wantsRematch = true;
+  lanRematchLabel('WAITING FOR OPPONENT');
+  if (LAN.role === 'host') lanConfirmRematch();
+}
+
+function lanReceiveRematch(msg, fromSlot) {
+  if (!LAN.connected || !CORE.lanValidRematch(msg, LAN.role, LAN.over, LAN.round)) return;
+  if (LAN.role === 'host') {
+    if (!LAN.guestActor || fromSlot !== LAN.guestSlot) return;
+    LAN.peerRematch = true;
+    lanConfirmRematch();
+  } else if (fromSlot === null && LAN.wantsRematch) lanRestartDuel();
+}
+
+function lanConfirmRematch() {
+  if (!LAN.wantsRematch || !LAN.peerRematch) return;
+  const ack = {type: 'rematch-ok', round: LAN.round};
+  if (LAN.ws) ack.to = LAN.guestSlot;
+  if (lanSend(ack)) lanRestartDuel();
+}
+
+function lanResetRound(round) {
+  Object.assign(LAN, {
+    round, wantsRematch: false, peerRematch: false, target: 10, over: false, winner: null,
+    tick: 0, seq: 0, snapAcc: 0, sendAcc: 0, input: null, lastInputAt: 0,
+    guestActor: null, hostAvatar: null, localHp: null, localPose: null,
+    nextSend: 0, lastInputWall: 0, hostShotAt: undefined, shotId: 0, lastShotId: 0,
+    finalSent: false, sentLife: undefined, sentGuestHp: 100, sentHostHp: 100,
+    shotWinT: 0, shots: 0, shotsSent: 0, shotsSeen: 0, shotsRejected: 0, corrections: 0
+  });
+}
+
+function lanDeployDuel(useRelay) {
+  lanPrepareDuel(useRelay);
+  lanStartMatch(useRelay);
+  if (!useRelay) {
+    player.life = LAN.role === 'host' ? 0 : -1;
+    player.netActionId = 0;
+    player.armor = 0;
+    player.spawnProtectionT = 0;
+  }
+}
+
+function lanRestartDuel() {
+  lanResetRound(LAN.round + 1);
+  for (const id of ['lan-result', 'pause-menu']) {
+    const el = lanEl(id);
+    if (el) el.style.display = 'none';
+  }
+  lanDeployDuel(!LAN.channel);
+  if (LAN.channel) LAN.deadline = performance.now() + getActiveMode().matchDuration * 1000;
+  if (LAN.role === 'host') lanSpawnGuest();
+}
+
 function lanShowResult(winner) {
   LAN.over = true;
   LAN.winner = winner;
+  lanRematchLabel(LAN.connected && (LAN.role !== 'host' || LAN.guestActor) ? 'REMATCH' : 'OPPONENT DISCONNECTED');
   if (typeof gameEnded !== 'undefined') gameEnded = true;
   if (typeof clearInputState === 'function') clearInputState();
   if (typeof stopMusic === 'function') stopMusic();
@@ -1005,6 +1090,6 @@ if (typeof document !== 'undefined') {
   wire('btn-lan-close', function () { lanShowScreen(null); });
   wire('btn-lan-quit', lanQuit);
   wire('btn-lan-quit-result', lanQuit);
-  wire('btn-lan-rematch', function () { location.reload(); });
+  wire('btn-lan-rematch', lanRequestRematch);
   lanBootFromUrl();
 }
