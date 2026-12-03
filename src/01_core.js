@@ -6598,6 +6598,18 @@ const CORE = (function () {
     return Math.max(0.001 * cal, t * t * (3 - 2 * t) * cal);
   }
 
+  // Camera space (-Z forward): keep the projected port ray where possible.
+  function casingSpawnOffset(x, y, z, out = {}) {
+    const depth = _isNum(z) && z < 0 ? -z : 0.3;
+    const right = _isNum(x) ? x : 0, up = _isNum(y) ? y : 0;
+    const sx = Math.max(depth * 0.03, Math.min(depth * 0.85, right));
+    const sy = Math.max(-depth * 0.65, Math.min(depth * 0.65, up));
+    // A millimetre of margin keeps the 0.7 m floor after the world transform.
+    const scale = Math.max(1, 0.701 / Math.hypot(sx, sy, depth));
+    out.x = sx * scale; out.y = sy * scale; out.z = -depth * scale;
+    return out;
+  }
+
   function casingEjectVelocity(rightX, rightY, rightZ, randMul, randY, impulseMulOrOut, out) {
     const hasMul = typeof impulseMulOrOut === 'number', o = hasMul ? (out || { x: 0, y: 0, z: 0 }) : (impulseMulOrOut || { x: 0, y: 0, z: 0 });
     const mul = hasMul ? impulseMulOrOut : 1.0, speed = (1.6 + (_isNum(randMul) ? randMul : 0)) * mul;
@@ -9012,7 +9024,7 @@ const CORE = (function () {
     CASING_LIFETIME, CASING_FADE_DURATION,
     CASING_FLOOR_Y, CASING_GRAVITY, CASING_BOUNCE, CASING_FRICTION, CASING_SPIN_DAMP,
     CASING_REST_SPEED, CASING_SND_GAP, VIEWMODEL_MANTLE_IN_RATE, VIEWMODEL_MANTLE_OUT_RATE,
-    casingScale, casingEjectVelocity, stepCasingPhysics, casingRestRotation,
+    casingScale, casingSpawnOffset, casingEjectVelocity, stepCasingPhysics, casingRestRotation,
     stepMeleeKnifePose, meleeGunDodgeOffsets, stepViewmodelMantle, viewmodelMantleOffsets,
     reloadHandOffsets, viewmodelLateralSpeed, stepViewmodelTilt, viewmodelLookInertiaTarget,
     BUY_PROMPT_DEFAULT_COLOR, BUY_PROMPT_DIM_COLOR, buyPromptLabel, buyPromptFillPct,
