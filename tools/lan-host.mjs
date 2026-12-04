@@ -124,15 +124,22 @@ export function lanAddresses() {
 
 export async function startServer({ port, host, max, game }) {
   const peers = new Map(); // slot -> { socket, buf, fragments, alive }
-  const gamePath = game || path.join(ROOT, 'dist', 'Operation Blackout.html');
+  const dist = path.join(ROOT, 'dist');
+  const gameName = '/Operation Blackout.html';
+  const gamePath = game ? path.resolve(game) : path.join(dist, gameName);
 
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://lan');
       let rel = decodeURIComponent(url.pathname);
-      if (rel === '/' || rel === '') rel = '/Operation Blackout.html';
-      const file = path.resolve(ROOT, 'dist', '.' + rel);
-      if (!file.startsWith(path.join(ROOT, 'dist'))) {
+      if (rel === '/' || rel === '') rel = gameName;
+      const isGame = rel === gameName;
+      if (game && !isGame) {
+        res.writeHead(404, { 'content-type': 'text/plain' }).end('not found');
+        return;
+      }
+      const file = isGame ? gamePath : path.resolve(dist, '.' + rel);
+      if (!isGame && !file.startsWith(dist + path.sep)) {
         res.writeHead(403).end('forbidden');
         return;
       }
@@ -143,7 +150,7 @@ export async function startServer({ port, host, max, game }) {
       }
       const body = await readFile(file);
       res.writeHead(200, {
-        'content-type': MIME[path.extname(file)] || 'application/octet-stream',
+        'content-type': isGame ? MIME['.html'] : (MIME[path.extname(file)] || 'application/octet-stream'),
         'content-length': body.length,
         'cache-control': 'no-store',
       });

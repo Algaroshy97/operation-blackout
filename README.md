@@ -42,6 +42,7 @@ Open **Settings** from the main or pause menu. **Graphics** includes the FPS dis
 **First device acceptance** uses two Android phones in Chrome on the same home Wi-Fi. Preload both over HTTPS, disconnect the Wi-Fi’s internet uplink, reopen both cached pages and pair with both QR scans. Repeat using copy/paste. On each phone, check the other player’s movement, crouch, slide, sprint, jump and landing, aim, fire, reload and weapon swap. Trade kills, hit each other after respawn, compare the live scores and check the timer and final result. Observe camera readability, movement/jitter, local control response and shot-to-damage response on the phones.
 
 **PC-hosted LAN** uses the existing Node relay. Run `node tools/lan-host.mjs` and use its local URLs.
+For the always-on homeserver setup, see [LAN relay installation](tools/README-lan-host.md).
 
 #### Nearby verification and diagnostics
 
