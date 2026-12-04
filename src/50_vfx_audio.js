@@ -640,10 +640,22 @@ function noiseBuffer(ctx) {
 }
 let noiseBuf = null;
 
+function decayingAudioImpulse(ctx, seconds, channels) {
+  const len = Math.floor(ctx.sampleRate * seconds);
+  const buf = ctx.createBuffer(channels, len, ctx.sampleRate);
+  for (let c = 0; c < channels; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2);
+  }
+  return buf;
+}
+
 // ---- Sound recipes ---------------------------------------------------------
 // Every sound is a short stack of two primitives, so the same description can be
 // synthesised live OR rendered once into an AudioBuffer and replayed. Layers:
 //   ['noise', dur, gain, freq, q]        band-passed white noise
+//   ['loop_noise', dur, gain, freq, q]   repeats the buffer for long blast tails
+//   ['highpass', dur, gain, freq, q]     high-passed white noise
 //   ['osc', type, f0, f1, dur, gain]     oscillator with an optional pitch ramp
 // Keeping these as data — rather than the switch that used to build nodes inline —
 // is what makes the pre-render below possible.
@@ -664,7 +676,8 @@ const SOUND_RECIPES = {
   casing:      [['osc', 'square', 2400, 1800, 0.03, 0.04]],
   eshot:       [['noise', 0.11, 0.24, 500, 0.8], ['osc', 'sawtooth', 140, 55, 0.09, 0.14]],
   impact:      [['noise', 0.05, 0.18, 2400, 2]],
-  explosion:   [['noise', 0.6, 0.55, 180, 0.5], ['osc', 'sine', 120, 25, 0.5, 0.4], ['noise', 0.3, 0.3, 700, 0.6]],
+  explosion:   [['noise', 0.6, 0.55, 180, 0.5], ['osc', 'sine', 120, 25, 0.5, 0.4], ['noise', 0.3, 0.3, 700, 0.6], ['loop_noise', 1.55, 0.22, 110, 0.55]],
+  distant_report: [['highpass', 0.07, 0.17, 1600, 0.7], ['osc', 'sine', 92, 42, 0.22, 0.18]],
   bounce:      [['osc', 'sine', 500, 350, 0.04, 0.1]],
   pin:         [['noise', 0.05, 0.15, 2000, 3]],
   reload_out:  [['noise', 0.06, 0.2, 1300, 3], ['osc', 'square', 220, 140, 0.05, 0.06]],
@@ -761,7 +774,7 @@ const SOUND_RECIPES = {
   melee_hit_metal:   [['noise', 0.05, 0.28, 3600, 3.0], ['osc', 'square', 1400, 700, 0.06, 0.16], ['osc', 'sine', 2200, 1100, 0.08, 0.18]],
   dry_heavy:         [['osc', 'square', 460, 240, 0.04, 0.15], ['noise', 0.03, 0.12, 1600, 2.5], ['osc', 'sine', 180, 80, 0.045, 0.12]],
   melee_heavy:       [['noise', 0.16, 0.38, 480, 0.9], ['osc', 'sawtooth', 130, 45, 0.13, 0.26], ['osc', 'sine', 85, 30, 0.12, 0.20]],
-  explosion_heavy:   [['noise', 0.75, 0.65, 140, 0.4], ['osc', 'sine', 95, 20, 0.65, 0.5], ['osc', 'sawtooth', 60, 20, 0.35, 0.22], ['noise', 0.4, 0.32, 550, 0.7]],
+  explosion_heavy:   [['noise', 0.75, 0.65, 140, 0.4], ['osc', 'sine', 95, 20, 0.65, 0.5], ['osc', 'sawtooth', 60, 20, 0.35, 0.22], ['noise', 0.4, 0.32, 550, 0.7], ['loop_noise', 1.7, 0.28, 90, 0.5]],
   scope_heavy_in:    [['osc', 'sine', 600, 1050, 0.11, 0.14], ['noise', 0.04, 0.10, 1800, 2.0]],
   scope_heavy_out:   [['osc', 'sine', 1050, 520, 0.10, 0.12], ['noise', 0.03, 0.08, 1400, 2.0]],
   casing_heavy:      [['osc', 'square', 1400, 950, 0.045, 0.07], ['noise', 0.025, 0.08, 2800, 2.0]],
@@ -810,14 +823,7 @@ const SOUND_VARIED = {
   scope_heavy_in: 1, scope_heavy_out: 1, casing_heavy: 1, kill_heavy: 1
 };
 
-function recipeDuration(recipe) {
-  let d = 0;
-  for (let i = 0; i < recipe.length; i++) {
-    const L = recipe[i];
-    d = Math.max(d, L[0] === 'noise' ? L[1] : L[4]);
-  }
-  return d + 0.05;
-}
+const recipeDuration = CORE.soundRecipeDuration;
 
 // Build one recipe into `ctx` at time `t`, connected to `out`. Shared by the live
 // path and the offline render, so the two cannot drift apart.
@@ -840,8 +846,9 @@ function buildSound(ctx, recipe, out, t, noise) {
     } else {
       const src = ctx.createBufferSource();
       src.buffer = noise;
+      src.loop = L[0] === 'loop_noise';
       const f = ctx.createBiquadFilter();
-      f.type = 'bandpass'; f.frequency.value = L[3]; f.Q.value = L[4] || 1;
+      f.type = L[0] === 'highpass' ? 'highpass' : 'bandpass'; f.frequency.value = L[3]; f.Q.value = L[4] || 1;
       src.connect(f); f.connect(env(L[2], L[1]));
       src.start(t); src.stop(t + L[1] + 0.02);
     }
@@ -855,6 +862,49 @@ function buildSound(ctx, recipe, out, t, noise) {
 // turns playback into a single BufferSource.
 const _sndBuffers = Object.create(null);
 const _sndRendering = Object.create(null);
+const LOCAL_SLAP = {
+  shot: 0.16, smg: 0.12, br: 0.23, sniper: 0.22, shotgun: 0.21, lmg: 0.19, pistol: 0.13,
+  shot_suppressed: 0.07, smg_suppressed: 0.06, br_suppressed: 0.10, sniper_suppressed: 0.10
+};
+const SPATIAL_REPORT = /^(shot|smg|br|sniper|shotgun|lmg|pistol)(?:_suppressed)?$|^(eshot|eshot_elite|sentry_shot|explosion|explosion_heavy)$/;
+const sfxGraphs = new WeakMap();
+
+function combatAudioGraph(master) {
+  let graph = sfxGraphs.get(master);
+  if (!graph) {
+    graph = { slapSends: Object.create(null) };
+    sfxGraphs.set(master, graph);
+  }
+  return graph;
+}
+
+function playerSlap(ctx, master, name) {
+  const graph = combatAudioGraph(master);
+  if (!graph.slap) {
+    graph.slap = ctx.createDelay(0.1);
+    graph.slap.delayTime.value = 0.074;
+    graph.slap.connect(master);
+  }
+  if (!graph.slapSends[name]) {
+    const dry = ctx.createGain(), send = ctx.createGain();
+    dry.connect(master); dry.connect(send);
+    send.gain.value = LOCAL_SLAP[name];
+    send.connect(graph.slap);
+    graph.slapSends[name] = dry;
+  }
+  return graph.slapSends[name];
+}
+
+function combatReverb(ctx, master) {
+  const graph = combatAudioGraph(master);
+  if (!graph.verb) {
+    graph.verb = ctx.createConvolver();
+    graph.verb.buffer = decayingAudioImpulse(ctx, 0.7, 1);
+    graph.verb.connect(master);
+  }
+  return graph.verb;
+}
+
 function renderSoundBuffer(name) {
   if (_sndBuffers[name] || _sndRendering[name]) return;
   const ctx = audioCtx();
@@ -878,7 +928,7 @@ function renderSoundBuffer(name) {
 // Called once the audio context exists, so even the first shot is already cheap.
 const PRIORITY_SOUND_RECIPES = [
   'shot', 'smg', 'br', 'sniper', 'shotgun', 'pistol', 'lmg',
-  'shot_suppressed', 'smg_suppressed', 'br_suppressed', 'sniper_suppressed',
+  'shot_suppressed', 'smg_suppressed', 'br_suppressed', 'sniper_suppressed', 'distant_report',
   'impact', 'impact_metal', 'impact_wood', 'impact_glass', 'impact_ground', 'impact_snow', 'impact_ice',
   'casing', 'casing_heavy', 'hit', 'headshot', 'kill', 'kill_headshot', 'click'
 ];
@@ -909,7 +959,10 @@ function playSound(name, dest, skipThrottle) {
       g.setTargetAtTime(1, MUSIC.warningDuckUntil, plan.release);
     }
   }
-  const out = dest || audioMaster() || ctx.destination;
+  const recipe = SOUND_RECIPES[name];
+  if (!recipe) return;
+  const master = dest || audioMaster() || ctx.destination;
+  const out = !dest && LOCAL_SLAP[name] ? playerSlap(ctx, master, name) : master;
   const buf = _sndBuffers[name];
   if (buf) {
     const src = ctx.createBufferSource();
@@ -917,14 +970,13 @@ function playSound(name, dest, skipThrottle) {
     if (SOUND_VARIED[name]) src.playbackRate.value = CORE.soundPlaybackRate(1, Math.random());
     src.connect(out);
     src.start(ctx.currentTime);
-    return;
+    return dest ? CORE.soundTeardownMs(recipe, src.playbackRate.value) : undefined;
   }
-  const recipe = SOUND_RECIPES[name];
-  if (!recipe) return;
   if (!noiseBuf) noiseBuf = noiseBuffer(ctx);
   buildSound(ctx, recipe, out, ctx.currentTime, noiseBuf);
   // pay the synthesis cost once, not on every trigger
   renderSoundBuffer(name);
+  return dest ? CORE.soundTeardownMs(recipe, 1) : undefined;
 }
 
 // Positional enemy audio: distance attenuation + stereo pan relative to player facing.
@@ -934,6 +986,7 @@ function playSound(name, dest, skipThrottle) {
 const _spatialAudioOut = { dist: 0, pan: 0, vol: 0, cutoff: 0, audible: false };
 
 function playSound3D(name, x, y, z, maxDist) {
+  if (!SOUND_RECIPES[name]) return;
   const ctx = audioCtx();
   if (!ctx) return;
   if (!player || !player.pos) return;
@@ -953,20 +1006,37 @@ function playSound3D(name, x, y, z, maxDist) {
   const g = ctx.createGain();
   g.gain.value = spatial.vol * CORE.occludedGain(blocked);
   g.connect(lp);
-  let p = null;
-  if (ctx.createStereoPanner) {
-    p = ctx.createStereoPanner();
+  const p = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+  const master = audioMaster() || ctx.destination;
+  if (p) {
     p.pan.value = spatial.pan;
-    lp.connect(p); p.connect(audioMaster() || ctx.destination);
-  } else lp.connect(audioMaster() || ctx.destination);
-  playSound(name, g, true);
-  setTimeout(() => {
-    try {
-      if (p) p.disconnect();
-      lp.disconnect();
-      g.disconnect();
-    } catch (e) {}
-  }, 800);
+    lp.connect(p);
+  }
+  const output = p || lp;
+  let dry, wet, distantMs = 0;
+  if (SPATIAL_REPORT.test(name)) {
+    const mix = CORE.combatSoundMix(spatial.dist);
+    dry = ctx.createGain(); wet = ctx.createGain();
+    dry.gain.value = mix.dry; wet.gain.value = mix.wet;
+    output.connect(dry); dry.connect(master);
+    output.connect(wet); wet.connect(combatReverb(ctx, master));
+    if (mix.distant) distantMs = playSound('distant_report', g, true);
+  } else output.connect(master);
+  const ms = Math.max(distantMs, playSound(name, g, true));
+  const deadline = ctx.currentTime + ms / 1000;
+  // Follow the audio clock across suspension. Disconnect the send, not the shared tail.
+  function releaseVoice() {
+    const left = deadline - ctx.currentTime;
+    if (left > 0 && ctx.state !== 'closed') {
+      setTimeout(releaseVoice, Math.max(100, left * 1000));
+      return;
+    }
+    g.disconnect(); lp.disconnect();
+    if (p) p.disconnect();
+    if (dry) dry.disconnect();
+    if (wet) wet.disconnect();
+  }
+  setTimeout(releaseVoice, ms);
 }
 
 // footstep timing
@@ -1019,16 +1089,6 @@ const MUSIC_REJOIN_GAP = 3.0;
 // against it so sustained cues (whizzes, heartbeat) do not pump the soundtrack.
 let MUSIC_LAST_DUCK_AT = -99;
 
-// Two seconds of decaying stereo noise: a cheap hall that glues the layers.
-function musicImpulse(ctx) {
-  const len = Math.floor(ctx.sampleRate * 2.0);
-  const buf = ctx.createBuffer(2, len, ctx.sampleRate);
-  for (let c = 0; c < 2; c++) {
-    const d = buf.getChannelData(c);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2);
-  }
-  return buf;
-}
 
 function buildMusicGraph() {
   const ctx = audioCtx();
@@ -1048,7 +1108,8 @@ function buildMusicGraph() {
   MUSIC.bus.connect(MUSIC.duck); MUSIC.duck.connect(MUSIC.comp); MUSIC.comp.connect(master);
 
   MUSIC.verb = ctx.createConvolver();
-  MUSIC.verb.buffer = musicImpulse(ctx);
+  // Two seconds of decaying stereo noise glue the music layers together.
+  MUSIC.verb.buffer = decayingAudioImpulse(ctx, 2, 2);
   const wet = ctx.createGain(); wet.gain.value = 0.5;
   MUSIC.verb.connect(wet); wet.connect(MUSIC.bus);
 

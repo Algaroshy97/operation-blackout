@@ -4,6 +4,10 @@ Recent changes verified against the repository's commit history and diffs, newes
 first. This is not a complete release archive. Commit titles are historical labels,
 not proof of deployment status, device support or measured frame-rate improvements.
 
+## S5-14 — Gunshot and explosion audio
+
+- Player gunshots get a short class-specific echo. Positional shots and explosions gain distance-based reverb and a distant crack and thump; both explosion types have longer tails.
+
 ## S5-13 — LAN and Nearby rematches
 
 - Both duelists can choose REMATCH to reset the match on the same connection, without a reload or new pairing.

@@ -16,6 +16,106 @@ test('S5-02: ratio gates low-ammo cues without nagging through the whole magazin
   assert.strictEqual(CORE.lowAmmoSound(1, 0, 'PST'), null);
 });
 
+// Load the real playback functions and recipes without the renderer.
+const { readFileSync } = require('node:fs');
+const { runInNewContext } = require('node:vm');
+const audioSource = readFileSync(require.resolve('../../src/50_vfx_audio.js'), 'utf8');
+
+function audioFixture() {
+  const nodes = [], timers = [];
+  const param = () => ({ value: 1, setValueAtTime() {}, exponentialRampToValueAtTime() {} });
+  const node = (kind) => {
+    const n = { kind, into: [], gain: param(), playbackRate: param(), frequency: param(),
+      delayTime: param(), Q: param(), pan: param(), start() {}, stop(t) { this.stopsAt = t; },
+      connect(to) { this.into.push(to); return to; }, disconnect() { this.into.length = 0; } };
+    nodes.push(n);
+    return n;
+  };
+  const ctx = { currentTime: 0, sampleRate: 8000, destination: node('output'),
+    createBuffer: (_, length, rate) => ({ duration: length / rate, getChannelData: () => new Float32Array(length) }) };
+  for (const kind of ['Gain', 'Delay', 'Convolver', 'BiquadFilter', 'StereoPanner', 'BufferSource', 'Oscillator']) {
+    ctx['create' + kind] = () => node(kind);
+  }
+  const vm = { CORE, ctx, window: {}, player: { pos: { x: 0, y: 1.6, z: 0 }, yaw: 0 }, colliders: [],
+    performance: { now: () => 1000 }, setTimeout: (fn, ms) => timers.push({ fn, ms }) };
+  const api = runInNewContext(audioSource.slice(audioSource.indexOf('let AC = null;'),
+    audioSource.indexOf('// footstep timing')) + `
+    AC = ctx;
+    ({ SOUND_RECIPES, recipeDuration, playSound, playSound3D, _sndBuffers })`, vm);
+  return { ...api, ctx, nodes, timers };
+}
+
+test('S5-14: every recipe gets its actual duration at 0.9x plus cleanup slack', () => {
+  const { SOUND_RECIPES, recipeDuration } = audioFixture();
+  for (const [name, recipe] of Object.entries(SOUND_RECIPES)) {
+    const length = Math.max(...recipe.map(layer => layer[layer[0] === 'osc' ? 4 : 1])) + 0.05;
+    assert.equal(recipeDuration(recipe), length, name);
+    assert.ok(Math.abs(CORE.soundTeardownMs(recipe, 0.9) - (length / 0.9 * 1000 + 100)) < 1e-9, name);
+  }
+  for (const name of ['explosion', 'explosion_heavy']) assert.ok(recipeDuration(SOUND_RECIPES[name]) >= 1.5, name);
+});
+
+test('S5-14: distant layer starts strictly past 30 m while wet mix grows', () => {
+  const near = CORE.combatSoundMix(0), edge = CORE.combatSoundMix(30), far = CORE.combatSoundMix(50);
+  assert.equal(edge.distant, false);
+  assert.equal(CORE.combatSoundMix(30.01).distant, true);
+  assert.ok(near.wet < edge.wet && edge.wet < far.wet);
+  for (const mix of [near, edge, far]) assert.equal(mix.dry + mix.wet, 1);
+});
+
+test('S5-14: positional blasts share the convolver; only far fire adds a crack and thump', () => {
+  const { playSound3D, SOUND_RECIPES, _sndBuffers, nodes, timers, ctx } = audioFixture();
+  _sndBuffers.explosion = {};
+  _sndBuffers.eshot = {};
+  playSound3D('explosion', 12, 0, 0, 85);
+  const convolver = nodes.find(n => n.kind === 'Convolver');
+  assert.ok(convolver);
+  assert.equal(nodes.some(n => n.type === 'highpass'), false);
+  const first = nodes.find(n => n.kind === 'BufferSource');
+  const firstSend = nodes.find(n => n.into.includes(convolver));
+  assert.equal(timers[0].ms, CORE.soundTeardownMs(SOUND_RECIPES.explosion, first.playbackRate.value));
+  playSound3D('eshot', 40, 0, 0);
+  assert.equal(nodes.filter(n => n.kind === 'Convolver').length, 1);
+  assert.ok(nodes.some(n => n.type === 'highpass'));
+  assert.ok(nodes.some(n => n.kind === 'Oscillator' && n.type === 'sine'));
+  timers[0].fn(); // Audio clock has not run yet, as with a suspended context.
+  assert.ok(firstSend.into.includes(convolver));
+  ctx.currentTime = timers[0].ms / 1000 + 0.01;
+  timers[2].fn();
+  assert.equal(firstSend.into.length, 0);
+  assert.ok(convolver.into.length, 'shared tail must remain connected after a voice is released');
+});
+
+test('S5-14: live synthesis loops noise through the long blast tail then stops it', () => {
+  const { playSound3D, nodes, timers } = audioFixture();
+  playSound3D('explosion_heavy', 8, 0, 0, 85);
+  const tail = nodes.find(n => n.kind === 'BufferSource' && n.stopsAt > 1.5);
+  assert.ok(tail && tail.loop, 'a finite noise buffer cannot fill the long envelope without looping');
+  assert.ok(timers[0].ms > tail.stopsAt * 1000);
+});
+
+test('S5-14: long unrelated cues retain their original one-shot noise', () => {
+  const { playSound, nodes } = audioFixture();
+  playSound('death');
+  const noise = nodes.find(n => n.kind === 'BufferSource');
+  assert.ok(noise.stopsAt > noise.buffer.duration, 'fixture must exercise noise longer than its buffer');
+  assert.equal(Boolean(noise.loop), false);
+});
+
+test('S5-14: local class cues feed one slap delay, but UI and spatial shots do not', () => {
+  const { playSound, playSound3D, _sndBuffers, nodes } = audioFixture();
+  for (const name of ['shot', 'br', 'click']) _sndBuffers[name] = {};
+  playSound('shot');
+  playSound('br');
+  playSound('click');
+  playSound3D('shot', 15, 0, 0);
+  const delays = nodes.filter(n => n.kind === 'Delay');
+  assert.equal(delays.length, 1);
+  const throughSlap = nodes.filter(n => n.into.includes(delays[0]));
+  assert.equal(throughSlap.length, 2);
+  assert.notEqual(throughSlap[0].gain.value, throughSlap[1].gain.value);
+});
+
 // ---------------------------------------------------------------- GAP-07
 test('combat intensity is silent out of combat and rises with pressure', () => {
   assert.strictEqual(CORE.combatIntensity({ inCombat: false, aliveEnemies: 9 }), 0,

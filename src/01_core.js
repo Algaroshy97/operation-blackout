@@ -828,6 +828,21 @@ const CORE = (function () {
   const SPATIAL_AUDIO_PAN_BOOST = 1.4;
   const SPATIAL_AUDIO_MIN_VOL = 0.15;
 
+  function combatSoundMix(dist) {
+    const wet = 0.09 + 0.34 * _clamp01(dist / 65);
+    return { dry: 1 - wet, wet, distant: dist > 30 };
+  }
+
+  function soundRecipeDuration(recipe) {
+    let duration = 0;
+    for (const layer of recipe) duration = Math.max(duration, layer[0] === 'osc' ? layer[4] : layer[1]);
+    return duration + 0.05;
+  }
+
+  function soundTeardownMs(recipe, rate) {
+    return soundRecipeDuration(recipe) / rate * 1000 + 100;
+  }
+
   function spatialAudioPan(dx, dz, playerYaw, dist, panBoost) {
     const yaw = _isNum(playerYaw) ? playerYaw : 0;
     const d = _isPos(dist) ? dist : Math.hypot(dx, dz);
@@ -8947,6 +8962,7 @@ const CORE = (function () {
     REACH_MAX_VERT, withinReach, UNREACHABLE, SOUND_VARIED_RANGE, soundPlaybackRate,
     MUSIC_DUCK_MIN_GAP, MUSIC_DUCK_LEVELS, musicDuckPlan,
     SPATIAL_AUDIO_MAX_DIST, SPATIAL_AUDIO_PAN_BOOST, SPATIAL_AUDIO_MIN_VOL,
+    combatSoundMix, soundRecipeDuration, soundTeardownMs,
     spatialAudioPan, spatialAudioVolume, spatialAudioParams, JOYSTICK_SPRINT_FORWARD,
     JOYSTICK_SPRINT_MAGNITUDE, isAutoSprint, touchSprintIntent, JOYSTICK_RADIUS, JOYSTICK_DEADZONE,
     joystickInput, resolveAabbXZ, ARMOR_ABSORB_RATIO, resolveArmorDamage,
