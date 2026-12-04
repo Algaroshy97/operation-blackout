@@ -4,10 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdtemp, writeFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, writeFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import { startServer, decodeFrames, encodeFrame } from '../tools/lan-host.mjs';
+import { startServer, decodeFrames, encodeFrame, parseArgs } from '../tools/lan-host.mjs';
 
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
@@ -90,21 +90,37 @@ class Client {
 }
 
 async function withServer(max, fn) {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'lan-host-'));
-  await mkdir(path.join(dir, 'dist'), { recursive: true });
-  await writeFile(path.join(dir, 'dist', 'Operation Blackout.html'), '<!doctype html><title>ob</title>');
   const proc = await startServer({ port: 0, host: '127.0.0.1', max });
-  // startServer resolves gamePath from repo root; point requests at the temp tree instead
-  const server = proc.server;
-  const oldListeners = server.listeners('request').slice();
-  server.removeAllListeners('request');
-  server.on('request', (req, res) => {
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    res.end('<!doctype html><title>ob</title>');
-  });
-  void oldListeners; void dir;
   try { await fn(proc); } finally { await proc.close(); }
 }
+
+test('--game serves an external build at the bookmark and sees atomic build updates', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'lan-game-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const game = path.join(dir, 'different build.html');
+  const page = '<!doctype html><title>LAN fixture</title>';
+  await writeFile(game, page);
+  const args = parseArgs(['--host', '127.0.0.1', '--game', game]);
+  const proc = await startServer({ ...args, port: 0 });
+  try {
+    const base = `http://127.0.0.1:${proc.port}`;
+    for (const pathname of ['/?lan=host', '/Operation%20Blackout.html']) {
+      const response = await fetch(base + pathname);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('content-type'), 'text/html; charset=utf-8');
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      assert.equal(await response.text(), page);
+    }
+    await rm(game);
+    assert.equal((await fetch(base)).status, 404, 'do not fall back to the repo build');
+    const next = path.join(dir, 'staged.html');
+    await writeFile(next, page + ' new');
+    await rename(next, game);
+    assert.equal(await (await fetch(base)).text(), page + ' new');
+  } finally {
+    await proc.close();
+  }
+});
 
 test('decodeFrames handles split and masked frames', () => {
   const frame = maskedFrame('{"a":1}');
