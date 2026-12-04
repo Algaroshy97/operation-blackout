@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
+import { once } from 'node:events';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, writeFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -26,13 +27,14 @@ function maskedFrame(text) {
 
 class Client {
   constructor(socket) { this.socket = socket; this.buf = Buffer.alloc(0); this.texts = []; this.closed = false; }
-  static connect(port, slot) {
+  static connect(port, slot, target = `/ws?slot=${slot}`, origin) {
     return new Promise((resolve, reject) => {
       const key = randomBytes(16).toString('base64');
       const socket = net.connect(port, '127.0.0.1', () => {
         socket.write(
-          `GET /ws?slot=${slot} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\n` +
-          `Connection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n`
+          `GET ${target} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\n` +
+          `Connection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n` +
+          `${origin ? `Origin: ${origin}\r\n` : ''}\r\n`
         );
       });
       let raw = Buffer.alloc(0);
@@ -56,6 +58,7 @@ class Client {
       };
       socket.on('data', onData);
       socket.on('error', reject);
+      socket.on('close', () => { if (!done) reject(new Error('handshake closed')); });
     });
   }
   _push(chunk) {
@@ -94,6 +97,101 @@ async function withServer(max, fn) {
   try { await fn(proc); } finally { await proc.close(); }
 }
 
+test('Nearby rooms route one offer and answer between exactly two peers', async () => {
+  await withServer(4, async ({ port }) => {
+    const open = async () => (await Client.connect(port, null, '/nearby')).start();
+    const host = await open(), guest = await open(), stranger = await open(), extra = await open();
+    const offer = 'OB3I.b2ZmZXI', answer = 'OB3R.YW5zd2Vy';
+    host.send(JSON.stringify({ type: 'host', offer }));
+    stranger.send(JSON.stringify({ type: 'host', offer: offer + '2' }));
+    const room = (await host.next()).room;
+    assert.match(room, /^\d{4}$/);
+    assert.notEqual(room, (await stranger.next()).room);
+    guest.send(JSON.stringify({ type: 'join', room }));
+    assert.deepEqual(await guest.next(), { offer });
+    extra.send(JSON.stringify({ type: 'join', room }));
+    assert.equal((await extra.next()).error, true);
+    stranger.send(JSON.stringify({ type: 'answer', answer }));
+    assert.deepEqual(await host.drain(), []);
+    guest.send(JSON.stringify({ type: 'answer', answer }));
+    assert.deepEqual(await host.next(), { answer });
+    assert.deepEqual(await guest.next(), { accepted: true });
+    assert.deepEqual(await stranger.drain(), []);
+    extra.send(JSON.stringify({ type: 'join', room }));
+    assert.equal((await extra.next()).error, true);
+  });
+});
+
+test('Nearby rejects cross-origin clients and bounds guesses across reconnects', async () => {
+  await withServer(4, async ({ port }) => {
+    await assert.rejects(Client.connect(port, null, '/nearby', 'https://elsewhere.invalid'), /handshake closed/);
+    const open = async () => (await Client.connect(port, null, '/nearby', 'http://127.0.0.1')).start();
+    const host = await open(), guest = await open();
+    host.send(JSON.stringify({ type: 'host', offer: 'OB3I.b2ZmZXI' }));
+    const { room } = await host.next();
+    const bad = room === '0000' ? '0001' : '0000';
+    for (let i = 0; i < 8; i++) {
+      guest.send(JSON.stringify({ type: 'join', room: bad }));
+      assert.deepEqual(await guest.next(), { error: true });
+    }
+    guest.end();
+    const retry = await open();
+    const closed = once(retry.socket, 'close');
+    retry.send(JSON.stringify({ type: 'join', room }));
+    await closed;
+  });
+});
+
+test('Nearby notifies a guest if its host abandons an unanswered room', async () => {
+  await withServer(4, async ({ port }) => {
+    const open = async () => (await Client.connect(port, null, '/nearby')).start();
+    const host = await open(), guest = await open();
+    const offer = 'OB3I.b2ZmZXI';
+    host.send(JSON.stringify({ type: 'host', offer }));
+    const { room } = await host.next();
+    guest.send(JSON.stringify({ type: 'join', room }));
+    assert.deepEqual(await guest.next(), { offer });
+    host.end();
+    assert.deepEqual(await guest.next(), { error: true });
+    guest.send(JSON.stringify({ type: 'answer', answer: 'OB3R.YW5zd2Vy' }));
+    assert.deepEqual(await guest.next(), { error: true });
+  });
+});
+
+test('Nearby drops excessive empty fragments', async () => {
+  await withServer(4, async ({ port }) => {
+    const guest = (await Client.connect(port, null, '/nearby')).start();
+    const closed = once(guest.socket, 'close');
+    const first = maskedFrame('');
+    first[0] = 1;
+    const fragment = maskedFrame('');
+    fragment[0] = 0;
+    guest.socket.write(Buffer.concat([first, ...Array(32).fill(fragment)]));
+    await closed;
+  });
+});
+
+test('Nearby closes a peer rather than writing beyond the pending-byte ceiling', { timeout: 3000 }, async () => {
+  await withServer(4, async ({ server, port }) => {
+    for (const opcode of [0x1, 0x9]) {
+      let socketWrites = 0;
+      server.prependOnceListener('upgrade', (_req, socket) => {
+        // Model a full TCP write queue without flooding a real socket.
+        Object.defineProperty(socket, 'writableLength', { get: () => 32768 });
+        const write = socket.write;
+        socket.write = function (...args) { socketWrites++; return write.apply(this, args); };
+      });
+      const peer = (await Client.connect(port, null, '/nearby')).start();
+      const closed = once(peer.socket, 'close');
+      const frame = maskedFrame(JSON.stringify({ type: 'join', room: '0000' }));
+      frame[0] = 0x80 | opcode;
+      peer.socket.write(frame);
+      await closed;
+      assert.equal(socketWrites, 1, 'only the upgrade handshake can be written');
+    }
+  });
+});
+
 test('--game serves an external build at the bookmark and sees atomic build updates', async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'lan-game-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -104,6 +202,9 @@ test('--game serves an external build at the bookmark and sees atomic build upda
   const proc = await startServer({ ...args, port: 0 });
   try {
     const base = `http://127.0.0.1:${proc.port}`;
+    const head = await fetch(base, { method: 'HEAD' });
+    assert.equal(head.headers.get('x-ob-nearby'), 'rooms-1');
+    assert.equal(await head.text(), '');
     for (const pathname of ['/?lan=host', '/Operation%20Blackout.html']) {
       const response = await fetch(base + pathname);
       assert.equal(response.status, 200);

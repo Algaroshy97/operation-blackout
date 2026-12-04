@@ -27,24 +27,35 @@ function nearbySdp(sdp, isLocal) {
   return lines.filter(line => !line.startsWith('a=candidate:') || nearbyCandidate(line)).join('\r\n');
 }
 
-async function nearbyEncode(description) {
+async function nearbyEncode(description, version = '3') {
   const sdp = nearbySdp(description.sdp, true);
   const kind = description.type === 'offer' ? 'I' : 'R';
-  if (typeof CompressionStream !== 'function') return 'OB1' + kind + '.' + btoa(sdp);
-  const compressed = new Blob([sdp]).stream().pipeThrough(new CompressionStream('deflate'));
+  if (version === '1' || typeof CompressionStream !== 'function') return 'OB1' + kind + '.' + btoa(sdp);
+  const compact = version === '3' ? sdp.slice(5).replace(/\r\n/g, '\n') : sdp;
+  const compressed = new Blob([compact]).stream().pipeThrough(new CompressionStream('deflate'));
   const bytes = new Uint8Array(await new Response(compressed).arrayBuffer());
-  return 'OB2' + kind + '.' + btoa(String.fromCharCode(...bytes));
+  return 'OB' + version + kind + '.' + btoa(String.fromCharCode(...bytes)).replace(/=+$/, '');
+}
+
+const nearbyRoom = code => /^\d{4}$/.test(code);
+const nearbyCodePattern = kind => new RegExp('^OB[123]' + kind + '\\.[A-Za-z0-9+/]+=*$');
+async function nearbyRelayPage() {
+  if (!/^https?:$/.test(location.protocol) || navigator.serviceWorker?.controller) return false;
+  try {
+    const res = await fetch(location.pathname, { method: 'HEAD', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(2500) });
+    return res.ok && res.headers.get('x-ob-nearby') === 'rooms-1';
+  } catch { return false; }
 }
 
 async function nearbyDecode(text, type) {
   const kind = type === 'offer' ? 'I' : 'R';
   const code = text.trim();
   if (code.length > NEARBY_CODE_MAX ||
-      !new RegExp('^OB[12]' + kind + '\\.[A-Za-z0-9+/]+=*$').test(code)) {
+      !nearbyCodePattern(kind).test(code)) {
     throw new Error(type === 'offer' ? 'Use the host’s invite code.' : 'Use the guest’s reply code.');
   }
   let sdp = atob(code.slice(5));
-  if (code[2] === '2') {
+  if (code[2] !== '1') {
     const bytes = Uint8Array.from(sdp, char => char.charCodeAt(0));
     const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
     sdp = '';
@@ -62,6 +73,7 @@ async function nearbyDecode(text, type) {
       reader.releaseLock();
     }
   }
+  if (code[2] === '3') sdp = 'v=0\r\n' + sdp.replace(/\n/g, '\r\n');
   return {type, sdp: nearbySdp(sdp, false)};
 }
 
@@ -87,6 +99,7 @@ function nearbyGather(session) {
 function nearbyReset(session) {
   if (!session || nearbySession !== session) return;
   nearbySession = null;
+  nearbyCloseRelay(session);
   nearbyStopScan(session);
   session.abort.abort();
   clearTimeout(session.timer);
@@ -113,7 +126,7 @@ function nearbyLobby(message) {
   nearbyReset(nearbySession);
   nearShow('screen', true);
   nearShow('choices', true);
-  for (const id of ['send', 'receive', 'deploy', 'qr', 'video']) nearShow(id, false);
+  for (const id of ['send', 'receive', 'deploy', 'qr', 'video', 'manual', 'legacy']) nearShow(id, false);
   nearEl('in').value = '';
   nearEl('out').value = '';
   nearEl('screen').scrollTop = 0;
@@ -207,8 +220,9 @@ function nearbyBind(session, channel) {
   const onOpen = () => {
     if (nearbySession !== session || session.open) return;
     session.open = true;
+    nearbyCloseRelay(session);
     nearbyStopScan(session);
-    for (const id of ['send', 'receive', 'qr', 'video']) nearShow(id, false);
+    for (const id of ['send', 'receive', 'qr', 'video', 'manual', 'legacy']) nearShow(id, false);
     nearShow('deploy', true);
     nearEl('screen').scrollTop = 0;
     nearStatus('Paired. Both players: tap Deploy. Rotate to landscape to play.');
@@ -223,12 +237,13 @@ function nearbyBind(session, channel) {
 
 function nearbyDisplayCode(session, code) {
   if (nearbySession !== session || session.open) return;
-  nearEl('out-label').textContent = session.host ? 'Invite code for the guest' : 'Reply code for the host';
+  const room = nearbyRoom(code);
+  nearEl('out-label').textContent = room ? 'Room code' : session.host ? 'Invite code for the guest' : 'Reply code for the host';
   nearEl('out').value = code;
   nearShow('send', true);
   try {
     const qr = qrcode(0, 'L');
-    qr.addData(code, 'Byte');
+    qr.addData(code, room ? 'Numeric' : 'Byte');
     qr.make();
     const canvas = nearEl('qr');
     const count = qr.getModuleCount(), unit = 4, margin = 4;
@@ -263,7 +278,7 @@ async function nearbyScan() {
   if (!session || session.phase !== 'code') return;
   if (session.scan) { nearbyStopScan(session); return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    nearStatus('Camera requires a secure page. Open the HTTPS game, or paste the code instead.');
+    nearStatus(session.relay ? 'Camera unavailable here. Type the room code on this page or paste an offline code.' : 'Camera requires a secure page. You can paste the code instead.');
     return;
   }
   const scan = { stream: null, timer: 0 };
@@ -297,7 +312,8 @@ async function nearbyScan() {
         ctx.drawImage(video, 0, 0, frame.width, frame.height);
         const pixels = ctx.getImageData(0, 0, frame.width, frame.height);
         const code = jsQR(pixels.data, frame.width, frame.height, { inversionAttempts: 'dontInvert' });
-        if (code && code.data.slice(0, 5).match(session.host ? /^OB[12]R\.$/ : /^OB[12]I\.$/)) {
+        if (code && (nearbyCodePattern(session.host ? 'R' : 'I').test(code.data) ||
+            (!session.host && session.relay && nearbyRoom(code.data)))) {
           nearEl('in').value = code.data;
           nearbyStopScan(session);
           nearbyApply();
@@ -314,6 +330,76 @@ async function nearbyScan() {
   }
 }
 
+function nearbyCloseRelay(session) {
+  clearTimeout(session.signalTimer);
+  const ws = session.signalWs;
+  session.signalWs = null;
+  if (ws) ws.close();
+}
+
+function nearbyManual(session) {
+  nearbyCloseRelay(session);
+  nearbyDisplayCode(session, session.offer);
+  session.phase = 'code';
+  nearShow('manual', false);
+  nearShow('legacy', session.offer[2] === '3');
+  nearShow('receive', true);
+  nearStatus('Show your offline invite. Then scan or paste the guest’s reply.');
+}
+
+function nearbySignal(session, room) {
+  const fallback = () => {
+    nearbyCloseRelay(session);
+    if (session.host) nearbyManual(session);
+    else if (session.phase === 'signalling') {
+      session.phase = 'code';
+      nearStatus('Room unavailable. Check the code or ask the host for an offline invite.');
+    } else nearbyFail(session, 'Relay disconnected. Ask the host for an offline invite.');
+  };
+  session.phase = 'signalling';
+  nearStatus(session.host ? 'Opening a room…' : 'Joining room…');
+  let ws;
+  try { ws = new WebSocket(new URL('/nearby', lanWsUrl(0))); }
+  catch { fallback(); return; }
+  session.signalWs = ws;
+  const current = () => nearbySession === session && session.signalWs === ws;
+  const deadline = ms => {
+    clearTimeout(session.signalTimer);
+    session.signalTimer = setTimeout(() => { if (current()) fallback(); }, ms);
+  };
+  deadline(3500);
+  ws.onclose = () => { if (current()) fallback(); };
+  ws.onopen = () => {
+    if (!current()) return;
+    ws.send(JSON.stringify(session.host ? { type: 'host', offer: session.offer } : { type: 'join', room }));
+  };
+  ws.onmessage = event => {
+    if (!current() || event.data.length > 12400) return;
+    let msg;
+    try { msg = JSON.parse(event.data); } catch { return; }
+    if (msg?.error) { fallback(); return; }
+    if (session.host && typeof msg?.room === 'string' && nearbyRoom(msg.room)) {
+      nearbyDisplayCode(session, msg.room);
+      nearShow('manual', true);
+      nearStatus('On the same LAN bookmark, the guest can type this room code or scan its QR.');
+      deadline(90000);
+    } else if (session.host && typeof msg?.answer === 'string') {
+      nearbyCloseRelay(session);
+      nearShow('manual', false);
+      nearbyConnectCode(session, msg.answer, () => nearbyManual(session));
+    } else if (!session.host && msg?.accepted === true && session.phase === 'connecting') {
+      nearbyCloseRelay(session);
+      nearStatus('Connecting directly…');
+    } else if (!session.host && session.phase === 'signalling' && typeof msg?.offer === 'string') {
+      deadline(15000);
+      nearbyConnectCode(session, msg.offer, fallback, reply => {
+        ws.send(JSON.stringify({ type: 'answer', answer: reply }));
+        deadline(3500);
+      });
+    }
+  };
+}
+
 async function nearbyBegin(host) {
   if (nearbySession) return;
   if (!assetsReady) { nearStatus('Still loading game assets. Try again in a moment.'); return; }
@@ -327,11 +413,17 @@ async function nearbyBegin(host) {
     if (pc.connectionState === 'failed') nearbyFail(session, 'Could not connect directly. Check local network permissions and try normal Wi-Fi if the hotspot isolates devices.');
   };
   nearShow('choices', false);
+  const relay = nearbyRelayPage();
   nearEl('in-label').textContent = host ? 'Paste the guest’s reply code' : 'Paste the host’s invite code';
   if (!host) {
     pc.ondatachannel = event => nearbyBind(session, event.channel);
     nearShow('receive', true);
-    nearStatus('Scan the host’s invite, or paste the code below.');
+    nearStatus('Use the host’s code or scan their QR.');
+    if (await relay && nearbySession === session) {
+      session.relay = true;
+      nearEl('in-label').textContent = 'Type the 4-digit room code or paste an offline invite';
+      if (nearbyRoom(nearEl('in').value.trim())) nearbyApply();
+    }
     return;
   }
   nearStatus('Preparing the invite…');
@@ -341,11 +433,11 @@ async function nearbyBegin(host) {
     await pc.setLocalDescription(await pc.createOffer());
     await nearbyGather(session);
     if (nearbySession !== session) return;
-    const offer = await nearbyEncode(pc.localDescription);
-    nearbyDisplayCode(session, offer);
-    session.phase = 'code';
-    nearShow('receive', true);
-    nearStatus('Show your invite to the guest. Then scan or paste their reply.');
+    session.offer = await nearbyEncode(pc.localDescription);
+    session.relay = await relay;
+    if (nearbySession !== session) return;
+    if (session.relay) nearbySignal(session);
+    else nearbyManual(session);
   } catch (error) { nearbyFail(session, error.message); }
 }
 
@@ -353,16 +445,20 @@ async function nearbyApply() {
   const session = nearbySession;
   if (!session || session.phase !== 'code') return;
   const code = nearEl('in').value.trim();
-  await nearbyConnectCode(session, code);
+  if (!session.host && session.relay && nearbyRoom(code)) {
+    nearbyStopScan(session);
+    nearbySignal(session, code);
+  } else await nearbyConnectCode(session, code);
 }
 
-async function nearbyConnectCode(session, code) {
+async function nearbyConnectCode(session, code, invalid, sendReply) {
   session.phase = 'decoding';
   let description;
   try { description = await nearbyDecode(code, session.host ? 'answer' : 'offer'); }
   catch (error) {
     if (nearbySession === session) {
       session.phase = 'code';
+      if (invalid) { invalid(); return; }
       nearStatus(error.message || 'That pairing code is invalid.');
     }
     return;
@@ -371,6 +467,7 @@ async function nearbyConnectCode(session, code) {
   session.phase = 'connecting';
   nearbyStopScan(session);
   nearShow('receive', false);
+  nearShow('legacy', false);
   nearStatus(session.host ? 'Connecting directly…' : 'Preparing the reply…');
   const pc = session.pc;
   try {
@@ -379,12 +476,17 @@ async function nearbyConnectCode(session, code) {
       await pc.setLocalDescription(await pc.createAnswer());
       await nearbyGather(session);
       if (nearbySession !== session || session.open) return;
-      const reply = await nearbyEncode(pc.localDescription);
-      nearbyDisplayCode(session, reply);
-      nearStatus('Show your reply to the host. Keep this page open.');
+      const reply = await nearbyEncode(pc.localDescription, code[2]);
+      if (nearbySession !== session || session.open) return;
+      if (sendReply) sendReply(reply);
+      else {
+        nearbyDisplayCode(session, reply);
+        nearEl('screen').scrollTop = 0;
+        nearStatus('Show this reply to the host. Keep this page open.');
+      }
     }
     if (nearbySession === session && !session.open) {
-      nearbyDeadline(session, session.host ? 30000 : 90000, 'Pairing timed out. Check both phones are on the same network, then retry.');
+      nearbyDeadline(session, session.host || sendReply ? 30000 : 90000, 'Pairing timed out. Check both phones are on the same network, then retry.');
     }
   } catch (error) { nearbyFail(session, 'Pairing failed. Create a new invite and reply. ' + error.message); }
 }
@@ -427,6 +529,27 @@ if (typeof document !== 'undefined') {
   bindNearby('host', () => nearbyBegin(true));
   bindNearby('join', () => nearbyBegin(false));
   bindNearby('apply', nearbyApply);
+  bindNearby('manual', () => { if (nearbySession?.host && nearbySession.phase === 'signalling') nearbyManual(nearbySession); });
+  bindNearby('legacy', async () => {
+    const session = nearbySession;
+    if (!session?.host || session.phase !== 'code') return;
+    const code = await nearbyEncode(session.pc.localDescription, '1');
+    if (nearbySession !== session || session.phase !== 'code') return;
+    session.offer = code;
+    nearbyManual(session);
+  });
+  nearEl('in').addEventListener('paste', event => {
+    const session = nearbySession;
+    const code = event.clipboardData.getData('text').trim();
+    if (session?.phase !== 'code' || !nearbyCodePattern(session.host ? 'R' : 'I').test(code)) return;
+    event.preventDefault();
+    nearEl('in').value = code;
+    nearbyApply();
+  });
+  nearEl('in').addEventListener('input', event => {
+    const session = nearbySession;
+    if (session?.phase === 'code' && !session.host && session.relay && nearbyRoom(event.target.value.trim())) nearbyApply();
+  });
   bindNearby('scan', nearbyScan);
   bindNearby('deploy', nearbyDeploy);
   bindNearby('back', () => { nearbyReset(nearbySession); nearShow('screen', false); });
