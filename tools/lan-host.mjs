@@ -9,7 +9,7 @@
 // bytes and tracks who is connected.
 
 import { createServer } from 'node:http';
-import { createHash } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -69,7 +69,7 @@ export function encodeFrame(payload, opcode = 0x1) {
 }
 
 // Pulls complete frames out of a socket buffer. Returns [frames, rest].
-export function decodeFrames(buf) {
+export function decodeFrames(buf, limit = MAX_PAYLOAD) {
   const frames = [];
   let off = 0;
   while (buf.length - off >= 2) {
@@ -92,7 +92,7 @@ export function decodeFrames(buf) {
       len = lo;
       p += 8;
     }
-    if (len > MAX_PAYLOAD) throw new Error('frame too large');
+    if (len > limit) throw new Error('frame too large');
     let mask;
     if (masked) {
       if (buf.length - p < 4) break;
@@ -124,6 +124,7 @@ export function lanAddresses() {
 
 export async function startServer({ port, host, max, game }) {
   const peers = new Map(); // slot -> { socket, buf, fragments, alive }
+  const nearby = new Set(), rooms = new Map(), guesses = new Map();
   const dist = path.join(ROOT, 'dist');
   const gameName = '/Operation Blackout.html';
   const gamePath = game ? path.resolve(game) : path.join(dist, gameName);
@@ -148,10 +149,11 @@ export async function startServer({ port, host, max, game }) {
         res.writeHead(404, { 'content-type': 'text/plain' }).end('not found');
         return;
       }
-      const body = await readFile(file);
+      const body = req.method === 'HEAD' ? null : await readFile(file);
       res.writeHead(200, {
         'content-type': isGame ? MIME['.html'] : (MIME[path.extname(file)] || 'application/octet-stream'),
-        'content-length': body.length,
+        'content-length': body ? body.length : st.size,
+        'x-ob-nearby': 'rooms-1',
         'cache-control': 'no-store',
       });
       res.end(body);
@@ -172,9 +174,19 @@ export async function startServer({ port, host, max, game }) {
     if (slot !== 0) send(0, JSON.stringify({ relay: true, from: slot, msg: JSON.stringify({ type: 'peer', kind: 'leave', slot, reason }) }));
   };
 
-  server.on('upgrade', (req, socket) => {
+  server.on('upgrade', (req, socket, head) => {
     const key = req.headers['sec-websocket-key'];
     if (!key || (req.headers.upgrade || '').toLowerCase() !== 'websocket') {
+      socket.destroy();
+      return;
+    }
+    let url;
+    try { url = new URL(req.url, 'http://lan'); }
+    catch { socket.destroy(); return; }
+    const signal = url.pathname === '/nearby';
+    const origin = req.headers.origin;
+    if (signal && (nearby.size >= max * 2 || (origin &&
+        origin !== 'http://' + req.headers.host && origin !== 'https://' + req.headers.host))) {
       socket.destroy();
       return;
     }
@@ -182,8 +194,8 @@ export async function startServer({ port, host, max, game }) {
       for (let s = 1; s < max; s++) if (!peers.has(s)) return s;
       return -1;
     };
-    const wanted = Number(new URL(req.url, 'http://lan').searchParams.get('slot'));
-    const assign = wanted === 0 && !peers.has(0) ? 0 : free();
+    const wanted = Number(url.searchParams.get('slot'));
+    const assign = signal ? null : wanted === 0 && !peers.has(0) ? 0 : free();
     if (assign === -1) {
       socket.write('HTTP/1.1 503 Service Unavailable\r\nSec-WebSocket-Version: 13\r\nContent-Length: 0\r\n\r\n');
       socket.destroy();
@@ -196,52 +208,130 @@ export async function startServer({ port, host, max, game }) {
     );
     socket.setNoDelay(true);
 
-    const peer = { socket, buf: Buffer.alloc(0), fragments: [], alive: true };
-    peers.set(assign, peer);
-
-    send(assign, JSON.stringify({ type: 'welcome', slot: assign, max, peers: [...peers.keys()].sort() }));
-    if (assign !== 0) send(0, JSON.stringify({ relay: true, from: assign, msg: JSON.stringify({ type: 'peer', kind: 'join', slot: assign }) }));
-
-    socket.on('data', (chunk) => {
+    const peer = { socket, ip: socket.remoteAddress, buf: Buffer.alloc(0), fragments: [], fragmentSize: 0 };
+    const drop = reason => {
+      if (!signal) {
+        if (peers.get(assign) === peer) dropPeer(assign, reason);
+      } else if (nearby.delete(peer)) {
+        clearTimeout(peer.timer);
+        const room = peer.room;
+        if (room?.host === peer && rooms.get(room.code) === room) {
+          rooms.delete(room.code);
+          if (room.guest) signalSend(room.guest, { error: true });
+        } else if (room?.guest === peer) room.guest = null;
+      }
+    };
+    if (signal) {
+      nearby.add(peer);
+      peer.timer = setTimeout(() => socket.destroy(), 100000);
+    } else {
+      peers.set(assign, peer);
+      send(assign, JSON.stringify({ type: 'welcome', slot: assign, max, peers: [...peers.keys()].sort() }));
+      if (assign !== 0) send(0, JSON.stringify({ relay: true, from: assign, msg: JSON.stringify({ type: 'peer', kind: 'join', slot: assign }) }));
+    }
+    const route = body => signal ? signalRoute(peer, body) : relay(assign, body.toString('utf8'));
+    const read = (chunk) => {
       peer.buf = peer.buf.length ? Buffer.concat([peer.buf, chunk]) : chunk;
       let frames;
       try {
-        [frames, peer.buf] = decodeFrames(peer.buf);
+        [frames, peer.buf] = decodeFrames(peer.buf, signal ? 12400 : MAX_PAYLOAD);
       } catch (err) {
-        dropPeer(assign, 'protocol: ' + err.message);
+        drop('protocol: ' + err.message);
         socket.destroy();
         return;
       }
       for (const f of frames) {
         if (f.opcode === 0x8) {
-          try { socket.write(encodeFrame(Buffer.alloc(0), 0x8)); } catch { /* closing */ }
-          dropPeer(assign, 'close');
+          if (signal) signalWrite(peer, Buffer.alloc(0), 0x8);
+          else try { socket.write(encodeFrame(Buffer.alloc(0), 0x8)); } catch { /* closing */ }
+          drop('close');
           socket.end();
           return;
         }
-        if (f.opcode === 0x9) { socket.write(encodeFrame(f.payload, 0xa)); continue; }
+        if (f.opcode === 0x9) {
+          if (signal) {
+            if (!f.fin || f.payload.length > 125) { socket.destroy(); return; }
+            if (!signalWrite(peer, f.payload, 0xa)) return;
+          } else socket.write(encodeFrame(f.payload, 0xa));
+          continue;
+        }
         if (f.opcode === 0xa) continue;
         if (f.opcode === 0x0) {
+          peer.fragmentSize += f.payload.length;
+          if (signal && (!peer.fragments.length || peer.fragments.length >= 32)) { socket.destroy(); return; }
+          if (peer.fragmentSize > (signal ? 12400 : MAX_PAYLOAD)) { socket.destroy(); return; }
           peer.fragments.push(f.payload);
           if (!f.fin) continue;
           const whole = Buffer.concat(peer.fragments);
           peer.fragments = [];
-          relay(assign, whole.toString('utf8'));
+          peer.fragmentSize = 0;
+          route(whole);
           continue;
         }
         if (f.opcode === 0x1 || f.opcode === 0x2) {
-          if (!f.fin) { peer.fragments = [f.payload]; continue; }
-          relay(assign, f.payload.toString('utf8'));
+          if (signal && peer.fragments.length) { socket.destroy(); return; }
+          if (!f.fin) { peer.fragments = [f.payload]; peer.fragmentSize = f.payload.length; continue; }
+          route(f.payload);
         }
       }
-    });
-
-    socket.on('error', () => { dropPeer(assign, 'error'); socket.destroy(); });
+    };
+    socket.on('data', read);
+    socket.on('error', () => { drop('error'); socket.destroy(); });
     // Upgraded HTTP sockets default to allowHalfOpen, so a peer FIN shows up as
     // 'end' only; 'close' would never fire and the slot would leak forever.
-    socket.on('end', () => { dropPeer(assign, 'close'); socket.end(); });
-    socket.on('close', () => dropPeer(assign, 'close'));
+    socket.on('end', () => { drop('close'); socket.end(); });
+    socket.on('close', () => drop('close'));
+    if (head.length) read(head);
   });
+
+  function signalSend(peer, msg) {
+    return signalWrite(peer, JSON.stringify(msg), 0x1);
+  }
+
+  function signalWrite(peer, payload, opcode) {
+    if (peer.socket.destroyed || !peer.socket.writable) return false;
+    const frame = encodeFrame(payload, opcode);
+    if (peer.socket.writableLength + frame.length > 32768) { peer.socket.destroy(); return false; }
+    peer.socket.write(frame);
+    return true;
+  }
+
+  function signalGuess(ip) {
+    const now = Date.now();
+    for (const [key, row] of guesses) if (row.until <= now) guesses.delete(key);
+    let row = guesses.get(ip);
+    if (!row && guesses.size < 256) guesses.set(ip, row = { until: now + 30000, count: 0 });
+    return !!row && ++row.count <= 8;
+  }
+
+  function signalRoute(peer, body) {
+    if (body.length > 12400) { peer.socket.destroy(); return; }
+    let msg;
+    try { msg = JSON.parse(body.toString('utf8')); } catch { return; }
+    const valid = (code, kind) => typeof code === 'string' && code.length <= 12288 &&
+      code.startsWith('OB') && code[3] === kind && code[4] === '.';
+    if (!peer.room && msg?.type === 'host' && valid(msg.offer, 'I')) {
+      let code;
+      do { code = String(randomInt(10000)).padStart(4, '0'); } while (rooms.has(code));
+      const room = { code, host: peer, offer: msg.offer, guest: null };
+      peer.room = room;
+      rooms.set(code, room);
+      signalSend(peer, { room: code });
+    } else if (!peer.room && msg?.type === 'join') {
+      if (!signalGuess(peer.ip)) { peer.socket.destroy(); return; }
+      const room = rooms.get(msg.room);
+      if (!room || room.guest) { signalSend(peer, { error: true }); return; }
+      peer.room = room;
+      room.guest = peer;
+      signalSend(peer, { offer: room.offer });
+    } else if (peer.room?.guest === peer && msg?.type === 'answer') {
+      const room = peer.room;
+      if (rooms.get(room.code) !== room || !valid(msg.answer, 'R') ||
+          !signalSend(room.host, { answer: msg.answer })) { signalSend(peer, { error: true }); return; }
+      rooms.delete(room.code);
+      signalSend(peer, { accepted: true });
+    }
+  }
 
   function relay(slot, text) {
     if (text.length > MAX_PAYLOAD) return;
@@ -269,6 +359,7 @@ export async function startServer({ port, host, max, game }) {
     peers,
     close: () => new Promise((r) => {
       for (const p of peers.values()) p.socket.destroy();
+      for (const p of nearby) p.socket.destroy();
       server.close(() => r());
     }),
     gamePath,

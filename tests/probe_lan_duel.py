@@ -277,7 +277,10 @@ def _run(port):
             # --- score settles through the host ------------------------------
             host.evaluate('''() => {
               getActiveMode().timeLeft = 300;
-              LAN.target = getActiveMode().targetScore = Math.max(1, player.kills);
+              // Both players may have scored in the damage checks. Stage a
+              // host win, not an accidental tie at the lowered target.
+              player.kills = Math.max(player.kills, LAN.guestActor.kills + 1);
+              LAN.target = getActiveMode().targetScore = player.kills;
             }''')
             for page in (host, guest):
                 wait_for(page, "LAN.over && LAN.winner === 'host'", 20000)

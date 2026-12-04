@@ -327,7 +327,7 @@ test('authoritative lethal damage is counted once and mirrored to both views thr
   }
 });
 
-test('compact invite and reply codes round-trip through the shipped QR encoder and decoder', async () => {
+test('offline codes are smaller than OB2 and round-trip through the shipped QR codec', async () => {
   const vmGlobals = {Blob, Response, CompressionStream, DecompressionStream, atob, btoa, Uint8ClampedArray};
   const context = vm.createContext(vmGlobals);
   for (const filename of ['vendor/qrcode-generator.js', 'vendor/jsQR.js', 'src/73_nearby.js']) {
@@ -361,11 +361,14 @@ test('compact invite and reply codes round-trip through the shipped QR encoder a
         }
       }
       const scanned = jsQR(rgba, size, size, {inversionAttempts:'dontInvert'}).data;
-      return {code, decoded:await nearbyDecode(scanned, description.type)};
+      const old = new Blob([description.sdp]).stream().pipeThrough(new CompressionStream('deflate'));
+      const legacy = 'OB2' + code[3] + '.' + btoa(String.fromCharCode(...new Uint8Array(await new Response(old).arrayBuffer())));
+      return {code, legacy, decoded:await nearbyDecode(scanned, description.type), oldDecoded:await nearbyDecode(legacy, description.type)};
     })()`);
     assert.equal(decoded.decoded.sdp, sdp);
     assert.equal(decoded.decoded.type, type);
-    assert.ok(decoded.code.length < btoa(sdp).length);
+    assert.deepEqual(decoded.decoded, decoded.oldDecoded);
+    assert.ok(decoded.code.length < decoded.legacy.length);
   }
   context.description.sdp = sdp.replace('typ host', 'typ relay');
   assert.equal(await use("(async () => (await nearbyDecode(await nearbyEncode(description), 'answer')).sdp.includes('typ relay'))()"), false);

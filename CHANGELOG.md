@@ -4,6 +4,10 @@ Recent changes verified against the repository's commit history and diffs, newes
 first. This is not a complete release archive. Commit titles are historical labels,
 not proof of deployment status, device support or measured frame-rate improvements.
 
+## S5-16 — Fewer Nearby pairing steps
+
+- On the LAN relay bookmark, host a four-digit room; the guest types its code (or scans its QR on a camera-enabled origin). The duel stays peer-to-peer. Offline codes are shorter, pasting advances automatically, and the guest gets one reply screen.
+
 ## S5-15 — Always-on homeserver LAN relay
 
 - Adds a LAN-only systemd relay for the homeserver and serves the configured standalone build at the LAN bookmark.

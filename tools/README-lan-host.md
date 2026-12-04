@@ -4,6 +4,16 @@ On home Wi-Fi, open **http://192.168.1.14:8787/** on both devices. In LAN mode,
 choose HOST on one and JOIN on the other; leave the prefilled address alone.
 This is plain LAN HTTP, not the public PWA or an internet multiplayer server.
 
+In **NEARBY 1v1** on that same bookmark, HOST shows a four-digit room code;
+after tapping JOIN, the guest types it without pressing a submit button. Scan
+works only if the browser allows camera access on that origin (typically HTTPS
+or localhost), so use the digits on the plain LAN bookmark. Codes are short-lived
+room selectors, not passwords. The relay carries only the peer connection setup;
+the duel itself is direct. If the relay is unavailable, exchange the offline
+invite and reply instead. The public and cached offline game use the two-code flow.
+If the guest still has an older build, the offline host can choose **INVITE AN
+OLDER BUILD**. A new guest automatically replies in the format of an older invite.
+
 ## Install and verify (homeserver only)
 
 1. Use Debian's `/usr/bin/node` and create a locked system user/group `ob`

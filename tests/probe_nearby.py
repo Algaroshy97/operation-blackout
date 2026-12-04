@@ -8,7 +8,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-from probe_lan_duel import CHROME_ARGS, assert_rematch, stage_faceoff
+from probe_lan_duel import CHROME_ARGS, assert_rematch, free_port, stage_faceoff, start_relay
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -33,6 +33,8 @@ def exercise(url, http):
         for context in contexts:
             context.set_default_timeout(15000)
             context.add_init_script("sessionStorage.rematchLoads = Number(sessionStorage.rematchLoads || 0) + 1")
+        if os.environ.get('OB_NEARBY_MEASURE_ONLY') != '1':
+            exercise_rooms(contexts)
         for context in contexts:
             page = context.new_page()
             page.goto(url, timeout=90000)
@@ -73,6 +75,61 @@ def exercise(url, http):
         print('PASS: fresh offline pages, QR and pasted invites/replies, direct host candidates')
 
 
+def exercise_rooms(contexts):
+    port = free_port()
+    relay = start_relay(port)
+    errors = []
+    host, guest = pages = [context.new_page() for context in contexts]
+    try:
+        for page in pages:
+            page.on('pageerror', lambda err: errors.append(str(err)))
+            page.on('console', lambda msg: errors.append(msg.text) if msg.type == 'error' else None)
+            page.goto(f'http://127.0.0.1:{port}/', timeout=90000)
+            page.wait_for_function("!document.querySelector('#btn-start').classList.contains('disabled')", timeout=120000)
+            page.click('#btn-nearby')
+        guest.click('#nearby-join')
+        guest.fill('#nearby-in', '0000')
+        guest.get_by_text('Room unavailable.', exact=False).wait_for()
+        for use_qr in (False, True):
+            host.click('#nearby-host')
+            host.wait_for_function(r"/^\d{4}$/.test(document.querySelector('#nearby-out').value)")
+            if use_qr:
+                scan_code(host, guest)
+            else:
+                guest.fill('#nearby-in', host.input_value('#nearby-out'))
+            deploy_pair(host, guest)
+            for page in pages:
+                assert page.evaluate('nearbySession.signalWs === null && LAN.ws === null')
+            for page in pages:
+                page.evaluate('nearbyQuitMatch()')
+                if not page.locator('#nearby-screen').is_visible():
+                    page.click('#btn-nearby')
+            guest.click('#nearby-join')
+
+        host.click('#nearby-host')
+        host.locator('#nearby-manual').wait_for()
+        relay.terminate()
+        relay.wait(timeout=10)
+        host.get_by_text('Show your offline invite.', exact=False).wait_for()
+        assert host.input_value('#nearby-out').startswith('OB3I.')
+        host.click('#nearby-legacy')
+        host.wait_for_function("document.querySelector('#nearby-out').value.startsWith('OB1I.')")
+        exchange(host, guest)
+        guest.get_by_text('Show this reply', exact=False).wait_for()
+        assert guest.input_value('#nearby-out').startswith('OB1R.')
+        assert not guest.locator('#nearby-receive').is_visible()
+        exchange(guest, host)
+        deploy_pair(host, guest)
+        assert not errors, errors
+        print('PASS: room entry, room QR, unavailable room recovery and direct offline duel after relay loss', flush=True)
+    finally:
+        for page in pages:
+            page.close()
+        if relay.poll() is None:
+            relay.terminate()
+            relay.wait(timeout=10)
+
+
 def pair(host, guest, qr_reply):
     host.click('#nearby-host')
     guest.click('#nearby-join')
@@ -82,6 +139,10 @@ def pair(host, guest, qr_reply):
     else:
         scan_code(host, guest)
         exchange(guest, host)
+    deploy_pair(host, guest)
+
+
+def deploy_pair(host, guest):
     for page in (host, guest):
         page.click('#nearby-deploy', timeout=40000)
     for page in (host, guest):
@@ -249,8 +310,11 @@ def scan_code(sender, receiver):
 
 def exchange(sender, receiver):
     sender.wait_for_function("document.querySelector('#nearby-out').value.length > 100", timeout=20000)
-    receiver.fill('#nearby-in', sender.input_value('#nearby-out'))
-    receiver.click('#nearby-apply')
+    receiver.locator('#nearby-in').evaluate('''(field, code) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData('text/plain', code);
+        field.dispatchEvent(new ClipboardEvent('paste', {clipboardData, bubbles: true, cancelable: true}));
+    }''', sender.input_value('#nearby-out'))
 
 
 def fire_until(shooter, target, avatar, predicate):

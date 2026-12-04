@@ -434,16 +434,10 @@ before merge (rule 6).
     reply QR or paste (`src/73_nearby.js:30` `nearbyEncode`, `:218`
     `nearbyDisplayCode`, `:255` `nearbyScan`, `:353` `nearbyConnectCode`).
   - A single scan is only possible when something relays the answer back.
-- **Decision (ask the user via `clarify`):**
-  - **A (recommended):** when the homeserver relay from S5-15 is reachable, use it
-    as the signalling channel. The host shows a 4-digit room code, the guest types
-    it (or scans one QR), and the offer and answer go through the relay. That is
-    one step per player. The current two-QR offline flow stays as the fallback when
-    the relay is unreachable.
-  - **B:** shorten the offline flow only, with smaller codes, auto-advance after a
-    scan, and a single "show my reply" screen. This keeps 2 exchanges with fewer
-    taps.
-  - **C:** both A and B.
+- **Decision:** C, both flows. At the LAN bookmark, use a four-digit room code
+  (or its QR where cameras are allowed) to relay the offer and answer. Keep the
+  offline two-exchange fallback, with smaller codes, automatic scan/paste advance,
+  and a single reply screen.
 - **Files:** `src/73_nearby.js`; `src/72_lan.js` (relay message type for SDP);
   `tools/lan-host.mjs` (room routing); `tests/test_nearby_reliability.js`;
   `tests/test_lan_host.mjs`; `tests/probe_nearby.py`.
