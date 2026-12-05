@@ -97,6 +97,117 @@ async function withServer(max, fn) {
   try { await fn(proc); } finally { await proc.close(); }
 }
 
+test('LAN lobby lists only a waiting host and atomically claims the advertised opening', async () => {
+  await withServer(4, async ({ port }) => {
+    const list = async () => {
+      const res = await fetch(`http://127.0.0.1:${port}/lan-lobby`);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('cache-control'), 'no-store');
+      const msg = await res.json();
+      assert.equal(msg.type, 'lobby');
+      return msg.hosts;
+    };
+    const open = async slot => (await Client.connect(port, slot)).start();
+    const join = async id => (await Client.connect(port, 1, `/ws?slot=1&lobby=${id}`)).start();
+    assert.deepEqual(await list(), []);
+    const host = await open(0);
+    assert.equal((await host.next()).slot, 0);
+    assert.deepEqual(await list(), [], 'a socket alone is not a waiting host');
+    const advertise = async previous => {
+      host.send(JSON.stringify({ type: 'lobby-open' }));
+      for (let i = 0; i < 30; i++) {
+        const openings = await list();
+        if (openings.length && openings[0].id !== previous) return openings;
+        await new Promise(r => setTimeout(r, 15));
+      }
+      assert.fail('host did not advertise a new opening');
+    };
+    const [opening, ...other] = await advertise();
+    assert.match(opening.id, /^[0-9a-f-]{36}$/);
+    assert.deepEqual(other, []);
+    assert.deepEqual(Object.keys(opening), ['id']);
+    const claims = await Promise.allSettled([join(opening.id), join(opening.id)]);
+    const accepted = claims.filter(c => c.status === 'fulfilled');
+    assert.equal(accepted.length, 1);
+    assert.match(claims.find(c => c.status === 'rejected').reason.message, /409/);
+    const guest = accepted[0].value;
+    assert.equal((await guest.next()).slot, 1);
+    assert.equal(JSON.parse((await host.next()).msg).kind, 'join');
+    assert.deepEqual(await list(), []);
+    guest.end();
+    assert.equal(JSON.parse((await host.next()).msg).kind, 'leave');
+    assert.deepEqual(await list(), [], 'a finished host may not be waiting for another guest');
+    const [second] = await advertise(opening.id);
+    await assert.rejects(join(opening.id), /409|handshake closed/);
+    host.send(JSON.stringify({ type: 'lobby-close' }));
+    for (let i = 0; i < 30 && (await list()).length; i++) await new Promise(r => setTimeout(r, 15));
+    assert.deepEqual(await list(), [], 'finished duel explicitly withdraws its entry');
+    await assert.rejects(join(second.id), /409/);
+    const [third] = await advertise(second.id);
+    host.end();
+    for (let i = 0; i < 30 && (await list()).length; i++) await new Promise(r => setTimeout(r, 15));
+    assert.deepEqual(await list(), []);
+    const replacement = await open(0);
+    await replacement.next();
+    await assert.rejects(join(third.id), /409|handshake closed/);
+  });
+});
+
+for (const [label, origin, listed] of [
+  ['cross-origin', 'https://elsewhere.invalid', false],
+  ['same-origin', 'http://127.0.0.1', true],
+  ['without Origin', undefined, true],
+]) {
+  test(`LAN lobby publication policy for legacy host ${label}`, async () => {
+    await withServer(4, async ({ port }) => {
+      const host = (await Client.connect(port, 0, '/ws?slot=0', origin)).start();
+      const welcome = await host.next();
+      assert.equal(welcome.type, 'welcome');
+      assert.equal(welcome.slot, 0);
+      host.send(JSON.stringify({ type: 'lobby-open' }));
+      // Await a subsequent legacy frame so the lobby assertion cannot race the open.
+      const barrier = JSON.stringify({ to: 0, type: 'test-barrier' });
+      host.send(barrier);
+      assert.deepEqual(await host.next(), { msg: barrier });
+      const res = await fetch(`http://127.0.0.1:${port}/lan-lobby`);
+      const { hosts } = await res.json();
+      assert.equal(hosts.length, listed ? 1 : 0, `lobby listing for host ${label}`);
+    });
+  });
+}
+
+test('LAN lobby expires an unresponsive host even though its socket stays open', async () => {
+  let now = 100;
+  const relay = await startServer({ port: 0, host: '127.0.0.1', max: 4, lobbyNow: () => now });
+  try {
+    const host = (await Client.connect(relay.port, 0)).start();
+    await host.next();
+    const list = async () => (await (await fetch(`http://127.0.0.1:${relay.port}/lan-lobby`)).json()).hosts;
+    host.send(JSON.stringify({ type: 'lobby-open' }));
+    let entry;
+    for (let i = 0; i < 30 && !entry; i++) {
+      [entry] = await list();
+      if (!entry) await new Promise(r => setTimeout(r, 15));
+    }
+    assert.ok(entry);
+    now += 60000;
+    assert.deepEqual(await list(), []);
+    assert.equal(relay.peers.has(0), true, 'no TCP disconnect was required');
+    await assert.rejects(Client.connect(relay.port, 1, `/ws?slot=1&lobby=${entry.id}`), /409/);
+    host.send(JSON.stringify({ type: 'lobby-open' }));
+    let renewed;
+    for (let i = 0; i < 30 && !renewed; i++) {
+      [renewed] = await list();
+      if (!renewed) await new Promise(r => setTimeout(r, 15));
+    }
+    assert.ok(renewed);
+    assert.notEqual(renewed.id, entry.id);
+    await assert.rejects(Client.connect(relay.port, 1, `/ws?slot=1&lobby=${entry.id}`), /409/);
+    const guest = (await Client.connect(relay.port, 1, `/ws?slot=1&lobby=${renewed.id}`)).start();
+    assert.equal((await guest.next()).slot, 1);
+  } finally { await relay.close(); }
+});
+
 test('Nearby rooms route one offer and answer between exactly two peers', async () => {
   await withServer(4, async ({ port }) => {
     const open = async () => (await Client.connect(port, null, '/nearby')).start();

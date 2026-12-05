@@ -176,17 +176,20 @@ def _run(port):
             host_browser = p.chromium.launch(headless=True, args=CHROME_ARGS)
             guest_browser = p.chromium.launch(headless=True, args=CHROME_ARGS)
             host, host_errs = open_page(host_browser, port)
+            guest, guest_errs = open_page(guest_browser, port)
+            guest.click('#btn-lan-join')
+            guest.wait_for_function("document.querySelector('#lan-status').textContent === 'NO OPEN GAMES YET'")
             host.click("#btn-lan-host")
             wait_for(host, "() => window.__obLan.connected", 20000)
             check("host relays a welcome and starts the arena", host_state(host)["role"] == "host", host_state(host)["status"])
 
-            guest, guest_errs = open_page(guest_browser, port)
-            guest.click('#btn-lan-join')
-            guest.click('#btn-lan-connect')
+            guest.click('#btn-lan-lobby-join')
             wait_for(guest, "() => window.__obLanGame.started === true && window.__obLan.connected", 150000)
             wait_for(host, "() => !!window.__obLan.guestActor", 30000)
             wait_for(guest, "() => !!window.__obLan.hostAvatar", 30000)
             hs, gs = host_state(host), guest_state(guest)
+            check("one lobby tap joins without an address or reload",
+                  guest.evaluate("sessionStorage.rematchLoads === '1' && !document.querySelector('#lan-address').value"))
             check("a guest joins as a slot-1 body on the host",
                   hs["guest"] is not None and hs["guest"]["net"] and hs["status"].startswith("CHALLENGER"), hs["status"])
             check("the guest renders the host and is in the match",
@@ -290,8 +293,16 @@ def _run(port):
 
             check("no console errors on the host", len(host_errs) == 0, str(host_errs[:4]))
             check("no console errors on the guest", len(guest_errs) == 0, str(guest_errs[:4]))
-            host_browser.close()
             guest_browser.close()
+            wait_for(host, "!LAN.guestActor", 15000)
+            host.wait_for_function("async () => (await (await fetch('/lan-lobby')).json()).hosts.length === 1",
+                                   polling=250)
+            host.evaluate("() => { getActiveMode().timeLeft = 0; }")
+            wait_for(host, "LAN.over", 10000)
+            host.wait_for_function("async () => (await (await fetch('/lan-lobby')).json()).hosts.length === 0",
+                                   polling=150, timeout=4000)
+            check("a waiting host's match timeout withdraws its lobby entry", True)
+            host_browser.close()
       except Exception:
         print("\n".join(log))
         raise

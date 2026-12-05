@@ -20,6 +20,7 @@ const LAN = {
   guestSlot: 0,
   tick: 0,
   connected: false,
+  lobbyRelay: false,
   guestActor: null,          // host: the actor that stands in for the guest
   hostAvatar: null,          // guest: visual proxy of the host player
   input: null,               // host: latest sanitised guest input
@@ -49,6 +50,7 @@ const LAN_SNAPSHOT_INTERVAL = 1 / 20;
 const LAN_MAX_SHOT_RATE = 25;      // frames/second per guest, hard ceiling
 const LAN_SNAP_DISTANCE = 2.0;     // metres of disagreement before rubber-banding
 const LAN_BTN_SPRINT = 1, LAN_BTN_CROUCH = 2, LAN_BTN_JUMP = 4, LAN_BTN_FIRE = 8;
+let lanLobbyBrowser = null;
 
 function lanEl(id) { return (typeof document !== 'undefined') ? document.getElementById(id) : null; }
 
@@ -62,6 +64,7 @@ function lanSetStatus(text, tone) {
 }
 
 function lanShowScreen(kind) {
+  lanLobbyStop();
   const screen = lanEl('lan-screen');
   if (!screen) return;
   screen.style.display = kind ? 'flex' : 'none';
@@ -79,29 +82,118 @@ function lanAddressField() {
   return el ? String(el.value || '').trim() : '';
 }
 
-function lanWsUrl(slot) {
+function lanWsUrl(slot, opening) {
   const proto = (typeof location !== 'undefined' && location.protocol === 'https:') ? 'wss://' : 'ws://';
-  return proto + location.host + '/ws?slot=' + slot;
+  return proto + location.host + '/ws?slot=' + slot + (opening ? '&lobby=' + encodeURIComponent(opening) : '');
+}
+
+function lanLobbyStop() {
+  if (lanLobbyBrowser) {
+    clearTimeout(lanLobbyBrowser.timer);
+    lanLobbyBrowser.request?.abort();
+    lanLobbyBrowser = null;
+  }
+  const button = lanEl('btn-lan-lobby-join');
+  if (button) { button.style.display = 'none'; delete button.dataset.opening; }
+}
+
+function lanLobbyBrowse() {
+  lanShowScreen('join');
+  const manual = 'ENTER THE HOST ADDRESS, OR CONNECT TO THIS ONE';
+  const button = lanEl('btn-lan-lobby-join');
+  if (!button || !/^https?:$/.test(location.protocol) || navigator.serviceWorker?.controller) {
+    lanSetStatus(manual);
+    return;
+  }
+  const browser = { request: null, timer: null };
+  lanLobbyBrowser = browser;
+  lanSetStatus('LOOKING FOR OPEN GAMES…');
+  async function request(path, method) {
+    const controller = new AbortController();
+    browser.request = controller;
+    const timeout = setTimeout(() => controller.abort(), 4000);
+    try {
+      const res = await fetch(path, { method, signal: controller.signal, cache: 'no-store',
+        mode: 'same-origin', redirect: 'error' });
+      return !res.ok ? null : method === 'HEAD' ? res.headers.get('x-ob-lobby') : await res.json();
+    } finally {
+      clearTimeout(timeout);
+      browser.request = null;
+    }
+  }
+  async function poll() {
+    let id;
+    try {
+      const msg = await request('/lan-lobby', 'GET');
+      const candidate = msg?.type === 'lobby' && msg.hosts?.[0]?.id;
+      if (typeof candidate === 'string' && /^[0-9a-f-]{36}$/.test(candidate)) id = candidate;
+    } catch (e) { /* Show the empty list and retry while the panel is open. */ }
+    if (lanLobbyBrowser !== browser) return;
+    if (id) button.dataset.opening = id; else delete button.dataset.opening;
+    button.style.display = id ? 'inline-block' : 'none';
+    lanSetStatus(id ? 'OPEN GAME FOUND' : 'NO OPEN GAMES YET');
+    browser.timer = setTimeout(poll, 1500);
+  }
+  request(location.pathname, 'HEAD').then(capability => {
+    if (lanLobbyBrowser !== browser) return;
+    if (capability === '1') poll();
+    else lanSetStatus(manual);
+  }).catch(() => { if (lanLobbyBrowser === browser) lanSetStatus(manual); });
+}
+
+// The mode clock can reach zero before lanFrame publishes the result.
+function lanRelayTimedOut() {
+  const mode = typeof getActiveMode === 'function' ? getActiveMode() : null;
+  return mode?.lanDuel && mode.timeLeft <= 0;
+}
+
+function lanLobbyAdvertise(ws) {
+  const refresh = () => {
+    if (LAN.ws !== ws || !LAN.connected || LAN.role !== 'host') return;
+    if (!LAN.over && !LAN.guestActor && ws.bufferedAmount === 0 && !lanRelayTimedOut()) lanSend({ type: 'lobby-open' });
+    setTimeout(refresh, 2000);
+  };
+  refresh();
 }
 
 // ---------------------------------------------------------------- connection --
-function lanConnect(asHost) {
+function lanConnect(asHost, opening) {
   if (LAN.ws) { try { LAN.ws.close(); } catch (e) { /* already gone */ } LAN.ws = null; }
+  LAN.lobbyRelay = false;
   let ws;
-  try { ws = new WebSocket(lanWsUrl(asHost ? 0 : 1)); }
+  try { ws = new WebSocket(lanWsUrl(asHost ? 0 : 1, opening)); }
   catch (e) { lanSetStatus('CANNOT REACH RELAY — ' + e.message, 'bad'); return; }
   LAN.ws = ws;
   LAN.connected = false;
   lanSetStatus(asHost ? 'WAITING FOR THE RELAY…' : 'CONNECTING…');
 
+  // The host can finish while the relay is reserving a slot. Only its live
+  // snapshot with our fighter confirms that the match actually accepted us.
+  let awaitingHost = !!opening;
+  let welcomed = false;
+  function retryLobby() {
+    if (LAN.ws !== ws || !awaitingHost) return;
+    clearTimeout(deadline);
+    LAN.ws = null;
+    LAN.role = null;
+    LAN.connected = false;
+    ws.close();
+    lanLobbyBrowse();
+    lanSetStatus('COULD NOT JOIN — CHECKING FOR OPEN GAMES…', 'wait');
+  }
+  const deadline = awaitingHost ? setTimeout(retryLobby, 10000) : null;
+
   ws.onopen = function () {
-    LAN.connected = true;
+    if (LAN.ws !== ws) return;
+    LAN.connected = !awaitingHost;
     LAN.role = asHost ? 'host' : 'guest';
     lanSetStatus(asHost ? 'LISTENING FOR A CHALLENGER…' : 'HANDSHAKE…');
   };
-  ws.onerror = function () { lanSetStatus('RELAY ERROR', 'bad'); };
+  ws.onerror = function () { if (LAN.ws === ws && !opening) lanSetStatus('RELAY ERROR', 'bad'); };
   ws.onclose = function () {
+    clearTimeout(deadline);
     if (LAN.ws !== ws) return;
+    if (awaitingHost) { retryLobby(); return; }
     const wasLive = LAN.connected;
     LAN.connected = false;
     if (LAN.over) lanRematchLabel('OPPONENT DISCONNECTED');
@@ -118,6 +210,27 @@ function lanConnect(asHost) {
     if (typeof outer.msg === 'string') {
       try { inner = JSON.parse(outer.msg); } catch (e) { return; }
     }
+    if (awaitingHost) {
+      if (!welcomed && inner === outer && outer.type === 'welcome' && outer.slot === 1) {
+        LAN.slot = outer.slot;
+        welcomed = true;
+        lanSetStatus('WAITING FOR THE HOST…');
+      } else if (welcomed && inner !== outer && fromSlot === null) {
+        if (inner?.type === 'bye') { retryLobby(); return; }
+        const snap = inner?.type === 'state' ? CORE.lanValidSnapshot(inner) : null;
+        if (!snap) return;
+        if (snap.over) { retryLobby(); return; }
+        if (!snap.actors.some(actor => actor.slot === LAN.slot)) return;
+        awaitingHost = false;
+        clearTimeout(deadline);
+        LAN.connected = true;
+        lanPrepareDuel();
+        lanGuestHello();
+        lanStartMatch();
+        lanApplySnapshot(snap);
+      }
+      return;
+    }
     // Only the relay marks the outer envelope; a peer controls only `msg`.
     lanOnMessage(inner, fromSlot, outer.relay === true || (inner === outer && outer.type === 'welcome'));
   };
@@ -128,6 +241,10 @@ function lanOnMessage(msg, fromSlot, relayEvent = false) {
   if (msg.type === 'welcome') {
     if (!relayEvent) return;
     LAN.slot = msg.slot | 0;
+    if (LAN.role === 'host' && LAN.slot === 0 && LAN.ws && msg.lobby === 1 && !LAN.lobbyRelay) {
+      LAN.lobbyRelay = true;
+      lanLobbyAdvertise(LAN.ws);
+    }
     if (LAN.role === 'guest') {
       lanGuestHello();
       // The arena only goes live once the relay has accepted us: a failed
@@ -138,7 +255,7 @@ function lanOnMessage(msg, fromSlot, relayEvent = false) {
   }
   if (msg.type === 'peer') {
     if (!relayEvent || LAN.role !== 'host' || fromSlot !== msg.slot) return;
-    if (msg.kind === 'join' && !LAN.guestActor && !LAN.over) {
+    if (msg.kind === 'join' && !LAN.guestActor && !LAN.over && !lanRelayTimedOut()) {
       LAN.guestSlot = msg.slot | 0;
       lanSpawnGuest();
     } else if (msg.kind === 'leave' && msg.slot === LAN.guestSlot) lanGuestLeft();
@@ -602,14 +719,14 @@ function lanGuestHello() {
   lanSend({ type: 'hello', v: CORE.LAN_PROTOCOL_VERSION, name: 'CHALLENGER', slot: LAN.slot });
 }
 
-function lanGuestStart() {
+function lanGuestStart(opening) {
   if (typeof assetsReady !== 'undefined' && !assetsReady) { lanSetStatus('ASSETS NOT READY YET…', 'wait'); return; }
   LAN.role = 'guest';
   lanResetRound(0);
-  lanPrepareDuel();
+  if (!opening) lanPrepareDuel();
   lanShowScreen('join');
   lanSetStatus('CONNECTING…');
-  lanConnect(false);
+  lanConnect(false, opening);
 }
 
 // Guest-side proxy of the host: it takes hit feedback but never health, because
@@ -903,10 +1020,8 @@ function lanFrame(dt) {
       LAN.snapAcc = 0;
       const hostKills = (typeof player !== 'undefined' && player) ? (player.kills || 0) : 0;
       const guestKills = LAN.guestActor ? (LAN.guestActor.kills || 0) : 0;
-      const mode = typeof getActiveMode === 'function' ? getActiveMode() : null;
-      const timedOut = mode && mode.lanDuel && mode.timeLeft <= 0;
       const result = CORE.lanDuelResult(hostKills, guestKills, LAN.target) ||
-        (timedOut ? (hostKills === guestKills ? 'draw' : (hostKills > guestKills ? 'host' : 'guest')) : null);
+        (lanRelayTimedOut() ? (hostKills === guestKills ? 'draw' : (hostKills > guestKills ? 'host' : 'guest')) : null);
       if (result && !LAN.over) {
         LAN.over = true;
         LAN.winner = result;
@@ -995,6 +1110,7 @@ function lanRestartDuel() {
 }
 
 function lanShowResult(winner) {
+  if (LAN.role === 'host' && LAN.ws && LAN.lobbyRelay) lanSend({ type: 'lobby-close' });
   LAN.over = true;
   LAN.winner = winner;
   lanRematchLabel(LAN.connected && (LAN.role !== 'host' || LAN.guestActor) ? 'REMATCH' : 'OPPONENT DISCONNECTED');
@@ -1072,11 +1188,10 @@ if (typeof document !== 'undefined') {
     if (el) el.addEventListener('click', fn);
   };
   wire('btn-lan-host', function () { lanHostStart(); });
-  wire('btn-lan-join', function () {
-    lanShowScreen('join');
-    lanSetStatus('ENTER THE HOST ADDRESS, OR CONNECT TO THIS ONE');
-    const field = lanEl('lan-address');
-    if (field) { field.value = lanAddressField(); field.focus({ preventScroll: true }); }
+  wire('btn-lan-join', lanLobbyBrowse);
+  wire('btn-lan-lobby-join', function () {
+    const id = this.dataset.opening;
+    if (id) lanGuestStart(id);
   });
   wire('btn-lan-connect', function () {
     const addr = lanAddressField();
@@ -1087,7 +1202,15 @@ if (typeof document !== 'undefined') {
     }
     lanGuestStart();
   });
-  wire('btn-lan-close', function () { lanShowScreen(null); });
+  wire('btn-lan-close', function () {
+    if (LAN.role === 'guest' && LAN.ws && !LAN.connected) {
+      const ws = LAN.ws;
+      LAN.ws = null;
+      LAN.role = null;
+      ws.close();
+    }
+    lanShowScreen(null);
+  });
   wire('btn-lan-quit', lanQuit);
   wire('btn-lan-quit-result', lanQuit);
   wire('btn-lan-rematch', lanRequestRematch);
