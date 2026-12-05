@@ -629,16 +629,17 @@
     <p class="lan-sub">Same Wi-Fi. One machine hosts, the other joins. No internet, no accounts.</p>
     <div id="lan-host-pane" style="display:none">
       <p class="lan-row">Guests open <b id="lan-host-hint">this machine</b> in a browser on the same network.</p>
-      <p class="lan-row">The match starts as soon as they connect. First to 10 kills.</p>
+      <p class="lan-row">Tell them to tap JOIN, then JOIN OPEN DUEL (or CONNECT on older relays). First to 10 kills.</p>
     </div>
     <div id="lan-join-pane" style="display:none">
+      <button class="menu-btn" type="button" id="btn-lan-lobby-join" style="display:none">JOIN OPEN DUEL</button>
       <label class="lan-row" for="lan-address">HOST ADDRESS</label>
       <input id="lan-address" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="192.168.1.14:8787">
       <p class="lan-note">Leave it blank to join the machine that served this page.</p>
       <div class="menu-btn" id="btn-lan-connect">CONNECT</div>
     </div>
     <p id="lan-wait-pane" class="lan-row lan-wait" style="display:none">Keep this tab open while the duel runs.</p>
-    <p id="lan-status" class="lan-status">IDLE</p>
+    <p id="lan-status" class="lan-status" role="status">IDLE</p>
     <div class="lan-actions">
       <div class="menu-btn" id="btn-lan-close">BACK</div>
       <div class="menu-btn" id="btn-lan-quit">MAIN MENU</div>

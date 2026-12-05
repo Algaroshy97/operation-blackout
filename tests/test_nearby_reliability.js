@@ -17,6 +17,100 @@ function fixture() {
   run(`lanEl = id => tags[id] ??= {style: {}}; LAN.channel = {}; LAN.role = 'guest'; LAN.slot = 1;`);
   return { run, tags };
 }
+test('lobby join waits for the host to spawn this guest; a settled host returns it to JOIN', () => {
+  const { run } = fixture();
+  run(`globalThis.location = { protocol: 'http:', host: 'relay.example' };
+    globalThis.setTimeout = fn => { globalThis.claimDeadline = fn; return fn; };
+    globalThis.clearTimeout = () => {};
+    globalThis.WebSocket = class {
+      constructor() { this.readyState = 1; }
+      close() { this.onclose?.(); }
+      send() {}
+    };
+    globalThis.CORE.lanValidSnapshot = msg => msg;
+    globalThis.starts = 0; globalThis.browses = 0; globalThis.applied = 0;
+    lanStartMatch = () => { starts++; }; lanLobbyBrowse = () => { browses++; };
+    lanApplySnapshot = () => { applied++; }; LAN.channel = null;
+    globalThis.claim = () => { lanConnect(false, 'opening'); const ws = LAN.ws; ws.onopen();
+      ws.onmessage({data: JSON.stringify({type:'welcome',slot:1})}); return ws; };
+    globalThis.snapshot = (ws, actors, over = false) => ws.onmessage({data: JSON.stringify({
+      msg: JSON.stringify({type:'state', actors: actors.map(slot => ({slot})), over}) })});
+    globalThis.first = claim(); snapshot(first, [0]);`);
+  assert.equal(run('starts + applied'), 0, 'relay welcome and host-only snapshot cannot deploy');
+  run('snapshot(first, [0], true)');
+  assert.equal(run('starts + applied'), 0, 'expired host cannot deploy a racing claim');
+  assert.equal(run('browses'), 1);
+  run('globalThis.second = claim(); snapshot(second, [0, 1]); snapshot(second, [0, 1]);');
+  assert.equal(run('starts'), 1);
+  assert.equal(run('applied'), 2);
+  run('claim(); claimDeadline();');
+  assert.equal(run('starts'), 1, 'silence cannot deploy a guest');
+  assert.equal(run('browses'), 2);
+});
+
+function relayHostFixture() {
+  const { run } = fixture();
+  run(`const sent = [], mode = {lanDuel:true, timeLeft:1, roster:[]};
+    getActiveMode = () => mode;
+    LAN.channel = null;
+    player.pos = {x:0,y:1.7,z:0}; player.health = 100;
+    globalThis.spawnEnemy = (_kind, x, z) => ({pos:{x,y:0,z}, yaw:0});
+    globalThis.location = {protocol:'http:', host:'relay.example'};
+    globalThis.setTimeout = fn => { globalThis.refresh = fn; };
+    globalThis.WebSocket = class {
+      readyState = 1;
+      bufferedAmount = 0;
+      send(data) { sent.push(JSON.parse(data)); }
+    };
+    lanConnect(true);
+    const ws = LAN.ws;
+    ws.onopen();
+    const receive = frame => ws.onmessage({data:JSON.stringify(frame)});`);
+  return run;
+}
+
+test('relay host spawns a live challenger but rejects a claim at zero before settlement', () => {
+  for (const timeLeft of [1, 0]) {
+    const run = relayHostFixture();
+    run(`mode.timeLeft = ${timeLeft};`);
+    assert.equal(run('LAN.over'), false);
+    run(`receive({relay:true, from:1, msg:JSON.stringify({type:'peer', kind:'join', slot:1})});`);
+    if (timeLeft) {
+      assert.equal(run('LAN.guestActor === mode.roster[0] && LAN.guestSlot === 1'), true);
+      assert.equal(run('sent.some(s => s.type === "state" && s.tick === 0 && !s.over && s.actors.some(a => a.slot === 1))'), true);
+    } else {
+      assert.equal(run('LAN.guestActor'), null, 'a claim cannot spawn a challenger at zero');
+      assert.equal(run('LAN.guestSlot'), 0);
+      assert.equal(run('sent.length'), 0, 'no live confirmation at zero');
+      run('lanFrame(LAN_SNAPSHOT_INTERVAL)');
+      assert.equal(run('sent.some(s => s.type === "state" && s.over && s.winner === "draw")'), true);
+    }
+  }
+});
+
+test('relay host stops renewing the lobby lease at zero before settlement', () => {
+  const run = relayHostFixture();
+  run(`receive({type:'welcome', slot:0, lobby:1}); refresh();`);
+  assert.equal(run('sent.filter(s => s.type === "lobby-open").length'), 2);
+  run('mode.timeLeft = 0;');
+  assert.equal(run('LAN.over'), false);
+  run('refresh();');
+  assert.equal(run('sent.filter(s => s.type === "lobby-open").length'), 2, 'no lobby renewal at zero');
+});
+
+test('lobby capability probe does not require AbortSignal.any or timeout', async () => {
+  const { run, tags } = fixture();
+  run(`globalThis.location = { protocol: 'http:', pathname: '/' }; globalThis.navigator = {};
+    globalThis.AbortSignal = {}; globalThis.AbortController = class { signal = {}; abort() {} };
+    globalThis.setTimeout = () => 1; globalThis.clearTimeout = () => {};
+    lanEl = id => tags[id] ??= {style: {}, dataset: {}, setAttribute() {}};
+    globalThis.fetch = async (_path, opts) => ({ok: true, headers: {get: () => '1'},
+      json: async () => ({type: 'lobby', hosts: [{id: '0'.repeat(36)}]})});
+    lanLobbyBrowse();`);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(tags['btn-lan-lobby-join'].style.display, 'inline-block');
+});
+
 test('Nearby rematch needs both peers and resets the score, cap and round state', () => {
   const {run, tags} = fixture();
   run(source('01_core.js'));

@@ -451,18 +451,14 @@ before merge (rule 6).
 - **Size:** M. **Depends on:** S5-15 (for A). **Probe:** yes.
 
 #### S5-17 Find each other on the same Wi-Fi
-- [ ] Status: open
+- [x] Status: implemented
 - **Goal:** a joining player sees open games, instead of needing an address.
 - **Constraint:** a web page cannot scan the LAN. There is no UDP broadcast and no
   mDNS API, and WebRTC hides local IPs behind `.local` names. Discovery needs a
   known address.
-- **Decision (ask the user via `clarify`):**
-  - **A (recommended):** the S5-15 relay keeps a lobby list of hosts waiting for a
-    challenger. JOIN shows the list with one tap per entry. The address is the
-    bookmarked homeserver, which can be installed as a home-screen shortcut.
-  - **B:** the host screen shows a QR of its join URL. The guest scans it with the
-    camera app, so it works without the homeserver.
-  - **C:** both A and B.
+- **Decision:** use the S5-15 homeserver lobby only (A). The current relay serves
+  one duel at a time; JOIN shows its single open entry on the bookmarked page.
+  The existing manual address path stays available. No new QR flow.
 - **Files:** `tools/lan-host.mjs` (a `lobby` message listing hosts); `src/72_lan.js`
   (join list UI); `src/00_head.html`; `tests/test_lan_host.mjs`; `tests/probe_lan_duel.py`.
 - **Tests:**

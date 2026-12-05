@@ -9,7 +9,7 @@
 // bytes and tracks who is connected.
 
 import { createServer } from 'node:http';
-import { createHash, randomInt } from 'node:crypto';
+import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -19,6 +19,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const MAX_PAYLOAD = 1 << 20; // 1 MiB per frame
+const LOBBY_LEASE_MS = 12000;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -122,16 +123,27 @@ export function lanAddresses() {
   return out;
 }
 
-export async function startServer({ port, host, max, game }) {
+export async function startServer({ port, host, max, game, lobbyNow = () => performance.now() }) {
   const peers = new Map(); // slot -> { socket, buf, fragments, alive }
   const nearby = new Set(), rooms = new Map(), guesses = new Map();
   const dist = path.join(ROOT, 'dist');
   const gameName = '/Operation Blackout.html';
   const gamePath = game ? path.resolve(game) : path.join(dist, gameName);
+  const opening = () => {
+    const host = peers.get(0);
+    return peers.size === 1 && host?.socket.writable && !host.socket.destroyed &&
+      host.opening?.until > lobbyNow() ? host.opening.id : null;
+  };
 
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://lan');
+      if (url.pathname === '/lan-lobby' && req.method === 'GET') {
+        const id = opening();
+        res.writeHead(200, { 'content-type': MIME['.json'], 'cache-control': 'no-store' });
+        res.end(JSON.stringify({ type: 'lobby', hosts: id ? [{ id }] : [] }));
+        return;
+      }
       let rel = decodeURIComponent(url.pathname);
       if (rel === '/' || rel === '') rel = gameName;
       const isGame = rel === gameName;
@@ -154,6 +166,7 @@ export async function startServer({ port, host, max, game }) {
         'content-type': isGame ? MIME['.html'] : (MIME[path.extname(file)] || 'application/octet-stream'),
         'content-length': body ? body.length : st.size,
         'x-ob-nearby': 'rooms-1',
+        'x-ob-lobby': '1',
         'cache-control': 'no-store',
       });
       res.end(body);
@@ -185,8 +198,14 @@ export async function startServer({ port, host, max, game }) {
     catch { socket.destroy(); return; }
     const signal = url.pathname === '/nearby';
     const origin = req.headers.origin;
-    if (signal && (nearby.size >= max * 2 || (origin &&
-        origin !== 'http://' + req.headers.host && origin !== 'https://' + req.headers.host))) {
+    const originAllowed = !origin || origin === 'http://' + req.headers.host || origin === 'https://' + req.headers.host;
+    const openId = opening();
+    if (url.searchParams.has('lobby') && (url.pathname !== '/ws' || url.searchParams.get('slot') !== '1' ||
+        !openId || url.searchParams.get('lobby') !== openId || !originAllowed)) {
+      socket.end('HTTP/1.1 409 Conflict\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      return;
+    }
+    if (signal && (nearby.size >= max * 2 || !originAllowed)) {
       socket.destroy();
       return;
     }
@@ -208,7 +227,7 @@ export async function startServer({ port, host, max, game }) {
     );
     socket.setNoDelay(true);
 
-    const peer = { socket, ip: socket.remoteAddress, buf: Buffer.alloc(0), fragments: [], fragmentSize: 0 };
+    const peer = { socket, originAllowed, ip: socket.remoteAddress, buf: Buffer.alloc(0), fragments: [], fragmentSize: 0 };
     const drop = reason => {
       if (!signal) {
         if (peers.get(assign) === peer) dropPeer(assign, reason);
@@ -226,10 +245,14 @@ export async function startServer({ port, host, max, game }) {
       peer.timer = setTimeout(() => socket.destroy(), 100000);
     } else {
       peers.set(assign, peer);
-      send(assign, JSON.stringify({ type: 'welcome', slot: assign, max, peers: [...peers.keys()].sort() }));
+      if (assign !== 0 && peers.has(0)) peers.get(0).opening = null;
+      send(assign, JSON.stringify({ type: 'welcome', slot: assign, max, peers: [...peers.keys()].sort(), lobby: 1 }));
       if (assign !== 0) send(0, JSON.stringify({ relay: true, from: assign, msg: JSON.stringify({ type: 'peer', kind: 'join', slot: assign }) }));
     }
-    const route = body => signal ? signalRoute(peer, body) : relay(assign, body.toString('utf8'));
+    const route = body => {
+      if (signal) signalRoute(peer, body);
+      else if (peers.get(assign) === peer) relay(assign, body.toString('utf8'));
+    };
     const read = (chunk) => {
       peer.buf = peer.buf.length ? Buffer.concat([peer.buf, chunk]) : chunk;
       let frames;
@@ -338,6 +361,17 @@ export async function startServer({ port, host, max, game }) {
     let to = null;
     try {
       const parsed = JSON.parse(text);
+      if (slot === 0 && (parsed?.type === 'lobby-open' || parsed?.type === 'lobby-close')) {
+        const host = peers.get(0);
+        if (!host.originAllowed) return;
+        if (parsed.type === 'lobby-close') host.opening = null;
+        else if (peers.size === 1) {
+          const now = lobbyNow();
+          const id = host.opening?.until > now ? host.opening.id : randomUUID();
+          host.opening = { id, until: now + LOBBY_LEASE_MS };
+        }
+        return;
+      }
       if (typeof parsed?.to === 'number') to = parsed.to;
     } catch { /* not JSON: pass through untagged */ }
     if (slot !== 0) {
