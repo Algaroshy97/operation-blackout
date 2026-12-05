@@ -34,6 +34,26 @@ SIZE_BUDGET = 2 * 1024 * 1024 + 384 * 1024
 # for the 2v2 pass instead of being silently outgrown. See ROADMAP §7.
 
 
+class VendorPairingLibraryTests(unittest.TestCase):
+    """The QR libraries are vendored pre-minified (vendor/README.md). Keep each one's
+    licence header and version, and keep them minified, so the build budget holds."""
+
+    LIBRARIES = {"jsQR.js": ("jsqr@1.4.0", "vendor/jsQR.LICENSE"),
+                 "qrcode-generator.js": ("qrcode-generator@1.4.4", "vendor/qrcode-generator.LICENSE")}
+
+    def test_minified_with_licence_header(self) -> None:
+        for name, (version, notice) in self.LIBRARIES.items():
+            with self.subTest(name=name):
+                text = (ROOT / "vendor" / name).read_text(encoding="utf-8")
+                header = text.split("\n", 1)[0]
+                self.assertTrue(header.startswith("/*!") and header.endswith("*/"), header[:80])
+                self.assertIn(version, header)
+                self.assertIn(notice, header)
+                self.assertIn("terser@", header)
+                self.assertTrue((ROOT / notice).is_file())
+                self.assertLess(text.count("\n"), 50, f"{name} is no longer minified; see vendor/README.md")
+
+
 class CssCompactionTests(unittest.TestCase):
     def test_compaction_keeps_strings_and_selector_whitespace(self) -> None:
         from scripts.build import compact_css
