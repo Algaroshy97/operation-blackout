@@ -31,7 +31,7 @@ failing test.
 |---|---|---|
 | `src/05_assets.js`, `src/06_menu_assets.js` | 40k + 30k, base64 data on single lines | `dev.py map` lists the constant names |
 | `src/00_head.html` line 279 | 22k, one inline data line | `dev.py map src/00_head.html` (CSS/DOM outline) |
-| `vendor/*.js` | 280k | never edit, it's third-party code |
+| `vendor/*.js` | 240k | never edit, it's third-party code. The QR libraries (`jsQR.js`, `qrcode-generator.js`) are pre-minified with terser; regenerate them only as `vendor/README.md` says |
 | `src/01_core.js` (whole) | 114k | `dev.py map src/01_core.js` (section headings, ≤6 KB), then read a range |
 | `scripts/probe_live.py` (whole) | 100k | `dev.py map scripts/probe_live.py` |
 | `tests/test_modes_and_teams.js` (whole) | 83k | `dev.py map` / `dev.py grep` |

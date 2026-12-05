@@ -4,6 +4,10 @@ Recent changes verified against the repository's commit history and diffs, newes
 first. This is not a complete release archive. Commit titles are historical labels,
 not proof of deployment status, device support or measured frame-rate improvements.
 
+## Build size — pre-minified QR libraries
+
+- No gameplay change. `vendor/jsQR.js` (257 KB → 130 KB) and `vendor/qrcode-generator.js` (57 KB → 21 KB) are now minified once with terser 5.51.2 (`--compress --mangle`). Each keeps a licence/version header, and the full notices are still embedded. The build drops from 2,487,932 to 2,325,591 bytes (162,341 bytes freed, about 165 KB under the 2.375 MiB budget). QR generate and scan behave the same: the old and new libraries produce identical matrices and decodes, and the Nearby QR probe passes. `vendor/README.md` says how to regenerate them, and a release-build test checks the headers.
+
 ## S5-16 — Fewer Nearby pairing steps
 
 - On the LAN relay bookmark, host a four-digit room; the guest types its code (or scans its QR on a camera-enabled origin). The duel stays peer-to-peer. Offline codes are shorter, pasting advances automatically, and the guest gets one reply screen.
